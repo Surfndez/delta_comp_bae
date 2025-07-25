@@ -1,0 +1,97 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+	@apply bg-gray-900 text-gray-50;
+}
+
+h1 {
+	@apply text-xl font-bold mb-2 mt-4;
+}
+
+h2 {
+	@apply text-lg font-bold mb-2 mt-4;
+}
+
+h3 {
+	@apply font-bold mb-1 mt-2;
+}
+
+.button, button {
+	@apply bg-btn_dark px-4 py-2 rounded-md;
+	@apply hover:bg-none hover:bg-btn_light;
+	@apply active:bg-btn_dark active:text-gray-100;
+	width: fit-content;
+}
+
+button:disabled {
+	@apply bg-none bg-gray-600;
+}
+
+pre, ul, ol, table, img {
+	/*@apply mt-3;*/
+}
+
+pre {
+	@apply mt-2 mb-1 p-3;
+}
+
+code {
+	@apply p-1 py-0.5;
+}
+
+pre code {
+	@apply p-0 !important;
+}
+
+pre, code {
+	@apply rounded-md bg-gray-800 !important;
+	/*min-width: 300px;*/
+	white-space: pre-wrap;
+	color: #c9d1d9;
+}
+
+hr {
+	@apply mt-2 bg-gray-700;
+}
+
+.page {
+	@apply bg-gray-800 p-4 rounded-[15px] h-full;
+}
+
+input {
+	@apply p-1 px-2 rounded-md bg-gray-900 placeholder-gray-200;/*bg-gray-600 placeholder-gray-300;*/
+}
+
+.font-mono {
+	font-size: 95%;
+}
+
+.text-rotated {
+	writing-mode: vertical-rl;
+	text-orientation: mixed;
+}
+
+.container {
+	@apply bg-gray-800 p-2 rounded-[15px];
+}
+
+.listbox {
+	@apply place-self-end;
+}
+
+.listbox ul {
+	min-width: 80px;
+}
+
+.listbox ul li {
+	border-radius: 0;
+	width: 100%;
+	min-width: 55px;
+	@apply bg-gray-600 ui-selected:bg-blue-700 hover:bg-btn_light hover:text-gray-700 cursor-pointer p-1 px-2 text-white;
+}
+
+.tab-list button {
+	@apply mt-4 rounded-b-none;
+}

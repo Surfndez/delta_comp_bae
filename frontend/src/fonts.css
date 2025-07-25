@@ -1,0 +1,103 @@
+
+
+/* courier-prime-regular - latin */
+
+@font-face {
+	font-display: swap; /* Check https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/font-display for other options. */
+	font-family: 'Courier Prime';
+	font-style: normal;
+	font-weight: 400;
+	src: url('@/fonts/courier-prime-v9-latin-regular.woff2') format('woff2'); /* Chrome 36+, Opera 23+, Firefox 39+, Safari 12+, iOS 10+ */
+  }
+  
+
+/* noto-sans-mono-300 - latin */
+@font-face {
+	font-display: swap; /* Check https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/font-display for other options. */
+	font-family: 'Noto Sans Mono';
+	font-style: normal;
+	font-weight: 300;
+	src: url('@/fonts/noto-sans-mono-v30-latin-300.woff2') format('woff2'); /* Chrome 36+, Opera 23+, Firefox 39+, Safari 12+, iOS 10+ */
+  }
+  
+  /* noto-sans-mono-regular - latin */
+  @font-face {
+	font-display: swap; /* Check https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/font-display for other options. */
+	font-family: 'Noto Sans Mono';
+	font-style: normal;
+	font-weight: 400;
+	src: url('@/fonts/noto-sans-mono-v30-latin-regular.woff2') format('woff2'); /* Chrome 36+, Opera 23+, Firefox 39+, Safari 12+, iOS 10+ */
+  }  
+
+@font-face {
+	font-family: 'RobotoMono';
+	font-weight: 300;
+  	font-style: normal;
+	src: url('@/fonts/RobotoMono-Light.woff2') format('woff2');
+	font-display: swap;
+}
+
+@font-face {
+	font-family: 'RobotoMono';
+	font-weight: 400;
+  	font-style: normal;
+	src: url('@/fonts/RobotoMono-Regular.woff2') format('woff2');
+	font-display: swap;
+}
+
+@font-face {
+	font-family: 'Proxima Nova';
+	font-weight: 200;
+	font-style: normal;
+	src: url('@/fonts/ProximaNova-200.woff2') format('woff2'),
+		url('@/fonts/ProximaNova-200.woff') format('woff');
+	font-display: swap;
+}
+@font-face {
+	font-family: 'Proxima Nova';
+	font-weight: 300;
+	font-style: normal;
+	src: url('@/fonts/ProximaNova-300.woff2') format('woff2'),
+		url('@/fonts/ProximaNova-300.woff') format('woff');
+	font-display: swap;
+}
+@font-face {
+	font-family: 'Proxima Nova';
+	font-weight: 400;
+	font-style: normal;
+	src: url('@/fonts/ProximaNova-400.woff2') format('woff2'),
+		url('@/fonts/ProximaNova-400.woff') format('woff');
+	font-display: swap;
+}
+@font-face {
+	font-family: 'Proxima Nova';
+	font-weight: 600;
+	font-style: normal;
+	src: url('@/fonts/ProximaNova-600.woff2') format('woff2'),
+		url('@/fonts/ProximaNova-600.woff') format('woff');
+	font-display: swap;
+}
+@font-face {
+	font-family: 'Proxima Nova';
+	font-weight: 700;
+	font-style: normal;
+	src: url('@/fonts/ProximaNova-700.woff2') format('woff2'),
+		url('@/fonts/ProximaNova-700.woff') format('woff');
+	font-display: swap;
+}
+@font-face {
+	font-family: 'Proxima Nova';
+	font-weight: 800;
+	font-style: normal;
+	src: url('@/fonts/ProximaNova-800.woff2') format('woff2'),
+		url('@/fonts/ProximaNova-800.woff') format('woff');
+	font-display: swap;
+}
+@font-face {
+	font-family: 'Proxima Nova';
+	font-weight: 900;
+	font-style: normal;
+	src: url('@/fonts/ProximaNova-900.woff2') format('woff2'),
+		url('@/fonts/ProximaNova-900.woff') format('woff');
+	font-display: swap;
+}
