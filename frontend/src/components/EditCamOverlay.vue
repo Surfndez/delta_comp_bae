@@ -9,18 +9,29 @@
 		<div class="flex space-x-2 mb-2">
 			<button @click="mode = 'line'" :class="mode === 'line' ? 'bg-blue-500 text-white' : 'bg-gray-200'">Line</button>
 			<button @click="mode = 'arrow'" :class="mode === 'arrow' ? 'bg-blue-500 text-white' : 'bg-gray-200'">Arrow</button>
+			<button @click="mode = 'text'" :class="mode === 'text' ? 'bg-blue-500 text-white' : 'bg-gray-200'">Text</button>
 			<button @click="mode = 'select'" :class="mode === 'select' ? 'bg-blue-500 text-white' : 'bg-gray-200'">Select</button>
 		</div>
 		<v-stage :config="configKonva" @mousedown="handleMouseDown" @mousemove="handleMouseMove" @mouseup="handleMouseUp" @click="handleSelect">
 			<v-layer>
-				<v-circle :config="configCircle"></v-circle>
+				<v-rect :config="{ x: 0, y: 0, width: configKonva.width, height: configKonva.height, fill: '#e5e7eb' }" />
 				<v-line v-for="(line, idx) in filteredLines" :key="'line-' + idx" :config="line.config"></v-line>
 				<v-arrow v-for="(arrow, idx) in filteredArrows" :key="'arrow-' + idx" :config="arrow.config"></v-arrow>
+				<v-text v-for="(text, idx) in filteredTexts" :key="'text-' + idx" :config="text.config"></v-text>
 				<!-- Handles for selected object -->
 				<v-circle v-if="selectedObject" :config="handleConfig('start')" @mousedown="(e) => handleHandleDown(e, 'start')"></v-circle>
 				<v-circle v-if="selectedObject" :config="handleConfig('end')" @mousedown="(e) => handleHandleDown(e, 'end')"></v-circle>
 			</v-layer>
 		</v-stage>
+		<input
+      v-if="textInputVisible"
+      ref="textInputRef"
+      v-model="textInput"
+      :style="{ position: 'fixed', left: textInputStagePos.x + 'px', top: textInputStagePos.y + 'px', zIndex: 1000, fontSize: '20px', padding: '2px', border: '1px solid #ccc', borderRadius: '4px', background: 'white', width: '180px' }"
+      @keydown.enter.prevent="confirmTextInput"
+      @blur="confirmTextInput"
+      placeholder="Enter text..."
+    />
 		<hr>
 	</div>
 </template>
@@ -30,29 +41,28 @@ import { ref, reactive, computed } from 'vue';
 import HIcon from '@/components/HIcon.vue'
 
 const configKonva = reactive({
-  width: 400,
-  height: 400
-});
-const configCircle = reactive({
-  x: 100,
-  y: 100,
-  radius: 70,
-  fill: "red",
-  stroke: "black",
-  strokeWidth: 4
+  width: 1280,
+  height: 720
 });
 
 const lines = ref([]);
 const isDrawing = ref(false);
 const currentLine = ref(null);
-const mode = ref('line'); // 'line', 'arrow', or 'select'
+const mode = ref('line'); // 'line', 'arrow', 'text', or 'select'
 
-const selectedObject = ref(null); // The selected line/arrow
+const textInput = ref('');
+const textInputVisible = ref(false);
+const textInputPos = ref({ x: 0, y: 0 });
+const textInputStagePos = ref({ x: 0, y: 0 });
+const textInputRef = ref(null);
+
+const selectedObject = ref(null); // The selected line/arrow/text
 const draggingHandle = ref(null); // 'start' or 'end' or null
 const hitTolerance = ref(12); // pixels allowed to miss an object by
 
 const filteredLines = computed(() => lines.value.filter(item => item.type === 'line'));
 const filteredArrows = computed(() => lines.value.filter(item => item.type === 'arrow'));
+const filteredTexts = computed(() => lines.value.filter(item => item.type === 'text'));
 
 function getRelativePointerPos(e) {
   const stage = e.target.getStage();
@@ -62,6 +72,23 @@ function getRelativePointerPos(e) {
 
 function handleMouseDown(e) {
   if (mode.value === 'select') return; // Don't draw in select mode
+  if (mode.value === 'text') {
+    const pos = getRelativePointerPos(e);
+    textInputPos.value = { x: pos[0], y: pos[1] };
+    // Convert stage coordinates to page coordinates for input placement
+    const stage = e.target.getStage();
+    const containerRect = stage.container().getBoundingClientRect();
+    textInputStagePos.value = {
+      x: containerRect.left + pos[0],
+      y: containerRect.top + pos[1]
+    };
+    textInput.value = '';
+    textInputVisible.value = true;
+    setTimeout(() => {
+      if (textInputRef.value) textInputRef.value.focus();
+    }, 0);
+    return;
+  }
   isDrawing.value = true;
   const pos = getRelativePointerPos(e);
   if (mode.value === 'line') {
@@ -144,6 +171,7 @@ function handleSelect(objOrEvent) {
     let minDist = Infinity;
     let closest = null;
     for (const item of lines.value) {
+      if (item.type === 'text') continue;
       const pts = item.config.points;
       if (pts.length < 4) continue;
       const dist = distanceToSegment(mx, my, pts[0], pts[1], pts[2], pts[3]);
@@ -180,6 +208,24 @@ function handleConfig(which) {
     listening: true,
     visible: true,
   };
+}
+
+function confirmTextInput() {
+  if (textInput.value.trim() !== '') {
+    lines.value.push({
+      type: 'text',
+      config: {
+        x: textInputPos.value.x,
+        y: textInputPos.value.y,
+        text: textInput.value,
+        fontSize: 20,
+        fill: 'black',
+        draggable: true,
+      }
+    });
+  }
+  textInputVisible.value = false;
+  textInput.value = '';
 }
 </script>
 
