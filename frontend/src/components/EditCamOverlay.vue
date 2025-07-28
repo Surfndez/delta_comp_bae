@@ -5,69 +5,102 @@
 			<h1 class="mt-0 ml-2">Edit CAM Overlay</h1>
 		</div>
 		<p class="mt-2">Here you can edit the overlay for each camera.</p>
-		<v-stage :config="configKonva">
+		<!-- Toolbar for mode selection -->
+		<div class="flex space-x-2 mb-2">
+			<button @click="mode = 'line'" :class="mode === 'line' ? 'bg-blue-500 text-white' : 'bg-gray-200'">Line</button>
+			<button @click="mode = 'arrow'" :class="mode === 'arrow' ? 'bg-blue-500 text-white' : 'bg-gray-200'">Arrow</button>
+		</div>
+		<v-stage :config="configKonva" @mousedown="handleMouseDown" @mousemove="handleMouseMove" @mouseup="handleMouseUp">
 			<v-layer>
 				<v-circle :config="configCircle"></v-circle>
+				<v-line v-for="(line, idx) in filteredLines" :key="'line-' + idx" :config="line.config"></v-line>
+				<v-arrow v-for="(arrow, idx) in filteredArrows" :key="'arrow-' + idx" :config="arrow.config"></v-arrow>
 			</v-layer>
 		</v-stage>
 		<hr>
-		<vp-editor v-model:history="history" v-model:settings="settings" @save="downloadSvg" :tools @draw="logEvent"></vp-editor>
 	</div>
 </template>
 
-<script setup lang="ts">
-	import HIcon from '@/components/HIcon.vue'
-	import { ref } from 'vue';
-	import { VpEditor, useAllTools, downloadSvg, type ImageHistory, createSettings, type DrawEvent } from 'vue-paint'
+<script setup >
+import { ref, reactive, computed } from 'vue';
+import HIcon from '@/components/HIcon.vue'
 
-// Add the tools you like to use, or call useAllTools to make use of all available tools
-const { tools } = useAllTools()
+const configKonva = reactive({
+  width: 200,
+  height: 200
+});
+const configCircle = reactive({
+  x: 100,
+  y: 100,
+  radius: 70,
+  fill: "red",
+  stroke: "black",
+  strokeWidth: 4
+});
 
-// The history can be manipulated programmatically, and used to persist the image
-const history = ref<ImageHistory<typeof tools>>([])
+const lines = ref([]);
+const isDrawing = ref(false);
+const currentLine = ref(null);
+const mode = ref('line'); // 'line' or 'arrow'
 
-// Settings are mainly changed through the toolbar, but you have full control over the settings, if you want to change active tool, color, thickness etc.
-// Use the utility function createSettings to set it up, where you pass the tools you're using along with any start settings.
-const settings = createSettings(tools, { color: "#c82d2d" , angleSnap: false})
+const filteredLines = computed(() => lines.value.filter(item => item.type === 'line'));
+const filteredArrows = computed(() => lines.value.filter(item => item.type === 'arrow'));
 
-</script>
-<script lang="ts">
-	export default {
-		data() {
-			return {
-			configKonva: {
-				width: 200,
-				height: 200
-			},
-			configCircle: {
-				x: 100,
-				y: 100,
-				radius: 70,
-				fill: "red",
-				stroke: "black",
-				strokeWidth: 4
-			}
-			};
-		}
-	};
+function getRelativePointerPos(e) {
+  const stage = e.target.getStage();
+  const pointer = stage.getPointerPosition();
+  return [pointer.x, pointer.y];
+}
 
-	function logEvent(event: DrawEvent) {
-		console.log(event.posEnd.x, event.posEnd.y);
-		event.posEnd.x = event.posEnd.x - event.posEnd.x%50;
-		event.posEnd.y = event.posEnd.y - event.posEnd.y%50;
-		console.log(event.posEnd.x, event.posEnd.y);
-		return event;
-	};
+function handleMouseDown(e) {
+  isDrawing.value = true;
+  const pos = getRelativePointerPos(e);
+  if (mode.value === 'line') {
+    currentLine.value = {
+      type: 'line',
+      config: {
+        points: [...pos, ...pos],
+        stroke: 'blue',
+        strokeWidth: 2,
+        lineCap: 'round',
+        lineJoin: 'round',
+      }
+    };
+  } else if (mode.value === 'arrow') {
+    currentLine.value = {
+      type: 'arrow',
+      config: {
+        points: [...pos, ...pos],
+        pointerLength: 10,
+        pointerWidth: 10,
+        fill: 'blue',
+        stroke: 'blue',
+        strokeWidth: 2,
+        lineCap: 'round',
+        lineJoin: 'round',
+      }
+    };
+  }
+  lines.value.push(currentLine.value);
+}
+
+function handleMouseMove(e) {
+  if (!isDrawing.value) return;
+  const pos = getRelativePointerPos(e);
+  const last = currentLine.value;
+  if (last) {
+    last.config.points = [last.config.points[0], last.config.points[1], pos[0], pos[1]];
+  }
+}
+
+function handleMouseUp(e) {
+  isDrawing.value = false;
+  currentLine.value = null;
+}
 </script>
 
 <style scoped>
 	h1 {
 		@apply text-white;
-	}
-</style>
-
-<style>
-	.vp-editor svg.vp-image {
-		background: gray;
 	}
 </style>
