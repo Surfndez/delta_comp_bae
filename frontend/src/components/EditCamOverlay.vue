@@ -10,14 +10,23 @@
 			<button @click="mode = 'line'" :class="mode === 'line' ? 'bg-blue-500 text-white' : 'bg-gray-200'">Line</button>
 			<button @click="mode = 'arrow'" :class="mode === 'arrow' ? 'bg-blue-500 text-white' : 'bg-gray-200'">Arrow</button>
 			<button @click="mode = 'text'" :class="mode === 'text' ? 'bg-blue-500 text-white' : 'bg-gray-200'">Text</button>
-			<button @click="mode = 'select'" :class="mode === 'select' ? 'bg-blue-500 text-white' : 'bg-gray-200'">Select</button>
+			<button @click="mode = 'move'" :class="mode === 'move' ? 'bg-blue-500 text-white' : 'bg-gray-200'">Move</button>
+			<button @click="mode = 'delete'" :class="mode === 'delete' ? 'bg-red-500 text-white' : 'bg-gray-200'">Delete</button>
 		</div>
 		<v-stage :config="configKonva" @mousedown="handleMouseDown" @mousemove="handleMouseMove" @mouseup="handleMouseUp" @click="handleSelect">
 			<v-layer>
 				<v-rect :config="{ x: 0, y: 0, width: configKonva.width, height: configKonva.height, fill: '#e5e7eb' }" />
 				<v-line v-for="(line, idx) in filteredLines" :key="'line-' + idx" :config="line.config"></v-line>
 				<v-arrow v-for="(arrow, idx) in filteredArrows" :key="'arrow-' + idx" :config="arrow.config"></v-arrow>
-				<v-text v-for="(text, idx) in filteredTexts" :key="'text-' + idx" :config="text.config"></v-text>
+				<v-text v-for="(text, idx) in filteredTexts"
+  :key="'text-' + idx"
+  :config="{
+    ...text.config,
+    draggable: mode === 'move',
+    listening: true
+  }"
+  @dragend="(e) => handleTextDragEnd(e, text)"
+></v-text>
 				<!-- Handles for selected object -->
 				<v-circle v-if="selectedObject" :config="handleConfig('start')" @mousedown="(e) => handleHandleDown(e, 'start')"></v-circle>
 				<v-circle v-if="selectedObject" :config="handleConfig('end')" @mousedown="(e) => handleHandleDown(e, 'end')"></v-circle>
@@ -48,7 +57,7 @@ const configKonva = reactive({
 const lines = ref([]);
 const isDrawing = ref(false);
 const currentLine = ref(null);
-const mode = ref('line'); // 'line', 'arrow', 'text', or 'select'
+const mode = ref('line'); // 'line', 'arrow', 'text', 'move', or 'delete'
 
 const textInput = ref('');
 const textInputVisible = ref(false);
@@ -71,7 +80,57 @@ function getRelativePointerPos(e) {
 }
 
 function handleMouseDown(e) {
-  if (mode.value === 'select') return; // Don't draw in select mode
+  if (mode.value === 'move') return; // Don't draw in move mode
+  if (mode.value === 'delete') {
+    const [mx, my] = getRelativePointerPos(e);
+    let minDist = Infinity;
+    let closestIdx = -1;
+    lines.value.forEach((item, idx) => {
+      if (item.type === 'text') {
+        const textCfg = item.config;
+        const fontSize = textCfg.fontSize || 20;
+        // Estimate width using canvas context for better accuracy
+        let width = 0;
+        try {
+          const stage = e.target.getStage();
+          const layer = stage.findOne('Layer');
+          if (layer && stage) {
+            const context = layer.getContext()._context;
+            context.save();
+            context.font = `${fontSize}px Arial`;
+            width = context.measureText(textCfg.text || '').width;
+            context.restore();
+          }
+        } catch {
+          width = (textCfg.text?.length || 1) * fontSize * 0.6;
+        }
+        const height = fontSize;
+        // Fix: y is the baseline, so bounding box is y to y + height
+        if (
+          mx >= textCfg.x &&
+          mx <= textCfg.x + width &&
+          my >= textCfg.y &&
+          my <= textCfg.y + height
+        ) {
+          minDist = 0;
+          closestIdx = idx;
+        }
+      } else {
+        const pts = item.config.points;
+        if (pts && pts.length >= 4) {
+          const dist = distanceToSegment(mx, my, pts[0], pts[1], pts[2], pts[3]);
+          if (dist < minDist && dist <= hitTolerance.value) {
+            minDist = dist;
+            closestIdx = idx;
+          }
+        }
+      }
+    });
+    if (closestIdx !== -1) {
+      lines.value.splice(closestIdx, 1);
+    }
+    return;
+  }
   if (mode.value === 'text') {
     const pos = getRelativePointerPos(e);
     textInputPos.value = { x: pos[0], y: pos[1] };
@@ -121,7 +180,7 @@ function handleMouseDown(e) {
 }
 
 function handleMouseMove(e) {
-  if (mode.value === 'select' && selectedObject.value && draggingHandle.value) {
+  if (mode.value === 'move' && selectedObject.value && draggingHandle.value) {
     const pos = getRelativePointerPos(e);
     const points = selectedObject.value.config.points;
     if (draggingHandle.value === 'start') {
@@ -142,7 +201,7 @@ function handleMouseMove(e) {
 }
 
 function handleMouseUp(e) {
-  if (mode.value === 'select') {
+  if (mode.value === 'move') {
     draggingHandle.value = null;
     return;
   }
@@ -164,7 +223,7 @@ function distanceToSegment(px, py, x1, y1, x2, y2) {
 }
 
 function handleSelect(objOrEvent) {
-  if (mode.value !== 'select') return;
+  if (mode.value !== 'move') return;
   // If called from click event, find closest object
   if (objOrEvent && objOrEvent.evt) {
     const [mx, my] = getRelativePointerPos(objOrEvent);
@@ -188,7 +247,7 @@ function handleSelect(objOrEvent) {
 }
 
 function handleHandleDown(e, which) {
-  if (mode.value !== 'select') return;
+  if (mode.value !== 'move') return;
   draggingHandle.value = which;
   e.cancelBubble = true; // Prevent stage mousedown
 }
@@ -220,12 +279,18 @@ function confirmTextInput() {
         text: textInput.value,
         fontSize: 20,
         fill: 'black',
-        draggable: true,
+        draggable: false,
       }
     });
   }
   textInputVisible.value = false;
   textInput.value = '';
+}
+
+function handleTextDragEnd(e, textObj) {
+  const pos = e.target.position();
+  textObj.config.x = pos.x;
+  textObj.config.y = pos.y;
 }
 </script>
 
