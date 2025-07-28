@@ -20,14 +20,14 @@
 				<v-line v-for="(line, idx) in filteredLines" :key="'line-' + idx" :config="line.config"></v-line>
 				<v-arrow v-for="(arrow, idx) in filteredArrows" :key="'arrow-' + idx" :config="arrow.config"></v-arrow>
 				<v-text v-for="(text, idx) in filteredTexts"
-  :key="'text-' + idx"
-  :config="{
-    ...text.config,
-    draggable: mode === 'move',
-    listening: true
-  }"
-  @dragend="(e) => handleTextDragEnd(e, text)"
-></v-text>
+					:key="'text-' + idx"
+					:config="{
+						...text.config,
+						draggable: mode === 'move',
+						listening: true
+					}"
+					@dragend="(e) => handleTextDragEnd(e, text)"
+				></v-text>
 				<!-- Handles for selected object -->
 				<v-circle v-if="selectedObject" :config="handleConfig('start')" @mousedown="(e) => handleHandleDown(e, 'start')"></v-circle>
 				<v-circle v-if="selectedObject" :config="handleConfig('end')" @mousedown="(e) => handleHandleDown(e, 'end')"></v-circle>
@@ -75,6 +75,14 @@ const filteredLines = computed(() => lines.value.filter(item => item.type === 'l
 const filteredArrows = computed(() => lines.value.filter(item => item.type === 'arrow'));
 const filteredTexts = computed(() => lines.value.filter(item => item.type === 'text'));
 
+function snap_coordinates(x, y) {
+  let grid = 25; // Snap to grid every 25 pixels
+  let snapX = Math.round(x / grid) * grid;
+  let snapY = Math.round(y / grid) * grid;
+  // console.log(`Snapping coordinates: (${x}, ${y}) to (${snapX}, ${snapY})`);
+  return [snapX, snapY];
+}
+
 function getRelativePointerPos(e) {
   const stage = e.target.getStage();
   const pointer = stage.getPointerPosition();
@@ -84,7 +92,8 @@ function getRelativePointerPos(e) {
 function handleMouseDown(e) {
   if (mode.value === 'move') return; // Don't draw in move mode
   if (mode.value === 'delete') {
-    const [mx, my] = getRelativePointerPos(e);
+    let [mx, my] = getRelativePointerPos(e);
+	[mx, my] = snap_coordinates(mx, my);
     let minDist = Infinity;
     let closestIdx = -1;
     lines.value.forEach((item, idx) => {
@@ -186,12 +195,13 @@ function handleMouseMove(e) {
   if (mode.value === 'move' && selectedObject.value && draggingHandle.value) {
     const pos = getRelativePointerPos(e);
     const points = selectedObject.value.config.points;
-    if (draggingHandle.value === 'start') {
-      points[0] = pos[0];
-      points[1] = pos[1];
-    } else if (draggingHandle.value === 'end') {
-      points[2] = pos[0];
-      points[3] = pos[1];
+	let [snapX, snapY] = snap_coordinates(pos[0], pos[1]);
+    if (draggingHandle.value === 'start') {  // start of the line / arrow
+      points[0] = snapX;
+      points[1] = snapY;
+    } else if (draggingHandle.value === 'end') {  // end of the line / arrow
+      points[2] = snapX;
+      points[3] = snapY;
     }
     return;
   }
