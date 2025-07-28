@@ -13,6 +13,7 @@
 			<button @click="mode = 'move'" :class="mode === 'move' ? 'bg-blue-500 text-white' : 'bg-gray-200'">Move</button>
 			<button @click="mode = 'delete'" :class="mode === 'delete' ? 'bg-red-500 text-white' : 'bg-gray-200'">Delete</button>
 		</div>
+		<!-- Konva drawing area -->
 		<v-stage :config="configKonva" @mousedown="handleMouseDown" @mousemove="handleMouseMove" @mouseup="handleMouseUp" @click="handleSelect">
 			<v-layer>
 				<v-rect :config="{ x: 0, y: 0, width: configKonva.width, height: configKonva.height, fill: '#e5e7eb' }" />
@@ -32,6 +33,7 @@
 				<v-circle v-if="selectedObject" :config="handleConfig('end')" @mousedown="(e) => handleHandleDown(e, 'end')"></v-circle>
 			</v-layer>
 		</v-stage>
+		<!-- Text input for adding text -->
 		<input
       v-if="textInputVisible"
       ref="textInputRef"
@@ -180,6 +182,7 @@ function handleMouseDown(e) {
 }
 
 function handleMouseMove(e) {
+  // If dragging a handle in move mode, update the points directly
   if (mode.value === 'move' && selectedObject.value && draggingHandle.value) {
     const pos = getRelativePointerPos(e);
     const points = selectedObject.value.config.points;
@@ -192,7 +195,9 @@ function handleMouseMove(e) {
     }
     return;
   }
+  // If not drawing, do nothing
   if (!isDrawing.value) return;
+  // If drawing, update the current line's end point
   const pos = getRelativePointerPos(e);
   const last = currentLine.value;
   if (last) {
@@ -201,6 +206,7 @@ function handleMouseMove(e) {
 }
 
 function handleMouseUp(e) {
+  // If dragging a handle in move mode, just stop dragging
   if (mode.value === 'move') {
     draggingHandle.value = null;
     return;
@@ -223,6 +229,7 @@ function distanceToSegment(px, py, x1, y1, x2, y2) {
 }
 
 function handleSelect(objOrEvent) {
+  // If not in move mode, do nothing
   if (mode.value !== 'move') return;
   // If called from click event, find closest object
   if (objOrEvent && objOrEvent.evt) {
@@ -247,6 +254,7 @@ function handleSelect(objOrEvent) {
 }
 
 function handleHandleDown(e, which) {
+  // If not in move mode, do nothing
   if (mode.value !== 'move') return;
   draggingHandle.value = which;
   e.cancelBubble = true; // Prevent stage mousedown
