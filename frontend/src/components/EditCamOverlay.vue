@@ -6,12 +6,20 @@
 		</div>
 		<p class="mt-2">Here you can edit the overlay for each camera.</p>
 		<!-- Toolbar for mode selection -->
-		<div class="flex space-x-2 mb-2">
-			<button @click="mode = 'line'" :class="mode === 'line' ? 'bg-blue-500 text-white' : 'bg-gray-200'">Line</button>
-			<button @click="mode = 'arrow'" :class="mode === 'arrow' ? 'bg-blue-500 text-white' : 'bg-gray-200'">Arrow</button>
-			<button @click="mode = 'text'" :class="mode === 'text' ? 'bg-blue-500 text-white' : 'bg-gray-200'">Text</button>
-			<button @click="mode = 'move'" :class="mode === 'move' ? 'bg-blue-500 text-white' : 'bg-gray-200'">Move</button>
-			<button @click="mode = 'delete'" :class="mode === 'delete' ? 'bg-red-500 text-white' : 'bg-gray-200'">Delete</button>
+		<div class="flex space-x-2 mb-2 items-center">
+			<button @click="mode = 'line'" :class="mode === 'line' ? 'bg-blue-500 text-white' : 'bg-gray-200 text-black'">Line</button>
+			<button @click="mode = 'arrow'" :class="mode === 'arrow' ? 'bg-blue-500 text-white' : 'bg-gray-200 text-black'">Arrow</button>
+			<button @click="mode = 'text'" :class="mode === 'text' ? 'bg-blue-500 text-white' : 'bg-gray-200 text-black'">Text</button>
+			<button @click="mode = 'move'" :class="mode === 'move' ? 'bg-blue-500 text-white' : 'bg-gray-200 text-black'">Move</button>
+			<button @click="mode = 'delete'" :class="mode === 'delete' ? 'bg-red-500 text-white' : 'bg-gray-200 text-black'">Delete</button>
+
+			<!-- Stroke/color controls for selected line/arrow -->
+			<div v-if="mode === 'move' && selectedObject && (selectedObject.type === 'line' || selectedObject.type === 'arrow')" class="flex items-center space-x-2 ml-4">
+				<label class="text-sm text-gray-200">Stroke width:</label>
+				<input type="number" min="1" max="20" v-model.number="selectedObject.config.strokeWidth" class="w-16 px-1 py-0.5 border rounded" />
+				<label class="text-sm text-gray-200">Color:</label>
+				<input type="color" v-model="selectedObject.config.stroke" class="w-8 h-8 p-0 border rounded" />
+			</div>
 		</div>
 		<!-- Konva drawing area -->
 		<v-stage :config="configKonva" @mousedown="handleMouseDown" @mousemove="handleMouseMove" @mouseup="handleMouseUp" @click="handleSelect">
@@ -38,7 +46,7 @@
       v-if="textInputVisible"
       ref="textInputRef"
       v-model="textInput"
-      :style="{ position: 'fixed', left: textInputStagePos.x + 'px', top: textInputStagePos.y + 'px', zIndex: 1000, fontSize: '20px', padding: '2px', border: '1px solid #ccc', borderRadius: '4px', background: 'white', width: '180px' }"
+      :style="{ position: 'fixed', left: textInputStagePos.x + 'px', top: textInputStagePos.y + 'px', zIndex: 1000, fontSize: '20px', padding: '2px', border: '1px solid #ccc', borderRadius: '4px', background: 'white', width: '180px', color: 'black' }"
       @keydown.enter.prevent="confirmTextInput"
       @blur="confirmTextInput"
       placeholder="Enter text..."
