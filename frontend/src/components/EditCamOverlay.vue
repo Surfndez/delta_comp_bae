@@ -43,11 +43,12 @@
       @blur="confirmTextInput"
       placeholder="Enter text..."
     />
+		<code>{{ overlays_intern }}</code>
 	</div>
 </template>
 
 <script setup >
-import { ref, reactive, computed, onMounted } from 'vue';
+import { ref, reactive, computed, onMounted, getCurrentInstance } from 'vue';
 import HIcon from '@/components/HIcon.vue'
 import strasseImg from '@/assets/strasse_720p.jpeg';
 
@@ -56,7 +57,6 @@ const configKonva = reactive({
   height: 720
 });
 
-const lines = ref([]);
 const isDrawing = ref(false);
 const currentLine = ref(null);
 const mode = ref('line'); // 'line', 'arrow', 'text', 'move', or 'delete'
@@ -67,13 +67,24 @@ const textInputPos = ref({ x: 0, y: 0 });
 const textInputStagePos = ref({ x: 0, y: 0 });
 const textInputRef = ref(null);
 
-const selectedObject = ref(null); // The selected line/arrow/text
+const selectedObject = ref(null); // The selected overlay object
 const draggingHandle = ref(null); // 'start' or 'end' or null
 const hitTolerance = ref(12); // pixels allowed to miss an object by
 
-const filteredLines = computed(() => lines.value.filter(item => item.type === 'line'));
-const filteredArrows = computed(() => lines.value.filter(item => item.type === 'arrow'));
-const filteredTexts = computed(() => lines.value.filter(item => item.type === 'text'));
+// Use getCurrentInstance to access proxy for this.overlays
+const internalInstance = getCurrentInstance();
+const overlays = computed({
+  get() {
+    return internalInstance?.proxy?.overlays_intern || [];
+  },
+  set(val) {
+    if (internalInstance?.proxy) internalInstance.proxy.overlays_intern = val;
+  }
+});
+
+const filteredLines = computed(() => overlays.value.filter(item => item.type === 'line'));
+const filteredArrows = computed(() => overlays.value.filter(item => item.type === 'arrow'));
+const filteredTexts = computed(() => overlays.value.filter(item => item.type === 'text'));
 
 function snap_coordinates(x, y) {
   let grid = 10; // Snap to grid every 25 pixels
@@ -96,7 +107,7 @@ function handleMouseDown(e) {
 	[mx, my] = snap_coordinates(mx, my);
     let minDist = Infinity;
     let closestIdx = -1;
-    lines.value.forEach((item, idx) => {
+    overlays.value.forEach((item, idx) => {
       if (item.type === 'text') {
         const textCfg = item.config;
         const fontSize = textCfg.fontSize || 20;
@@ -138,7 +149,7 @@ function handleMouseDown(e) {
       }
     });
     if (closestIdx !== -1) {
-      lines.value.splice(closestIdx, 1);
+      overlays.value.splice(closestIdx, 1);
     }
     return;
   }
@@ -187,7 +198,7 @@ function handleMouseDown(e) {
       }
     };
   }
-  if (currentLine.value) lines.value.push(currentLine.value);
+  if (currentLine.value) overlays.value.push(currentLine.value);
 }
 
 function handleMouseMove(e) {
@@ -246,7 +257,7 @@ function handleSelect(objOrEvent) {
     const [mx, my] = getRelativePointerPos(objOrEvent);
     let minDist = Infinity;
     let closest = null;
-    for (const item of lines.value) {
+    for (const item of overlays.value) {
       if (item.type === 'text') continue;
       const pts = item.config.points;
       if (pts.length < 4) continue;
@@ -289,7 +300,7 @@ function handleConfig(which) {
 
 function confirmTextInput() {
   if (textInput.value.trim() !== '') {
-    lines.value.push({
+    overlays.value.push({
       type: 'text',
       config: {
         x: textInputPos.value.x,
@@ -323,11 +334,11 @@ onMounted(() => {
 
 <script>
   export default {
-	data() {
-		return {
-			lines: [],
-		};
-	}
+    data() {
+      return {
+        overlays_intern: [],
+      };
+    }
   };
 </script>
 
