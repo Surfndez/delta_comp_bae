@@ -9,19 +9,19 @@
     <img class="w-[160px] h-8 float-left mt-0" style="object-fit: contain;" src="/EdgeControl-White_flat.png" />
     <template v-if="$route.path in link_names">
       <p class="font-bold float-left text-2xl ml-4">
-        <span class="text-gray-200">EdgeControl / {{ link_names[$route.path].slice(0, -1).join(" / ") }} / </span>
+        <span class="text-gray-200">Settings / {{ link_names[$route.path].slice(0, -1).join(" / ") }} / </span>
         <span class="text-gray-50">{{ link_names[$route.path].slice(-1)[0] }}</span>
       </p>
     </template>
     <template v-else-if="Object.keys($route.params).length && Object.keys($route.params)[0] != 'pathMatch'">
       <p class="font-bold float-left text-2xl ml-4">
-        <span class="text-gray-200">EdgeControl / {{ $route.name }} / </span>
+        <span class="text-gray-200">Settings / {{ $route.name }} / </span>
         <span class="text-gray-50">{{ Object.values($route.params)[0] }}</span>
       </p>
     </template>
     <template v-else>
       <p class="font-bold float-left text-2xl ml-4">
-        <span class="text-gray-200">EdgeControl / </span><span class="text-gray-50">{{ $route.name }}</span></p>
+        <span class="text-gray-200">Settings / </span><span class="text-gray-50">{{ $route.name }}</span></p>
     </template>
     <img class="float-right h-8" src="/pcb-arts_white.svg" />
   </header>
@@ -32,9 +32,9 @@
         <li>
           <router-link class="group router-link" to="/">
             <div class="router-button">
-              <HIcon name="Squares2X2Icon" />
+              <HIcon name="PencilSquareIcon" />
               <div class="p-div">
-                <p class="router-p"><span>Dashboard</span></p>
+                <p class="router-p"><span>Settings</span></p>
               </div>
             </div>
           </router-link>
@@ -117,44 +117,6 @@
     /*@apply my-2 mx-1 text-gray-200 hover:text-white active:bg-btn_dark;
     @apply fill-gray-200 hover:fill-white;*/
   }
-/*
-  .router-link-active .router-button, .subelement-active .router-button {
-    @apply mb-1 pb-1 text-white fill-white;
-  }
-
-  .router-link-active .router-button p, .subelement-active .router-button p {
-    @apply font-semibold bg-gradient-to-r from-btn_dark to-btn_light ;
-  }
-
-  .router-link-active .router-button p span{
-    @apply mb-0.5;
-  }
-
-  .router-link .router-button p, .subelement-active .router-button p {
-    @apply group-hover:bg-white bg-black;
-  }
-
-  .router-link .router-button p span{
-    @apply group-hover:bg-navy-500 hover:text-green-500 group-hover:text-red-500 group-hover:border-4 group-hover:border-white group-hover:mb-0.5;
-  }
-
-
-
-  .router-button {
-    @apply bg-gray-800 flex p-2 w-full text-center items-center;
-  }
-
-  .router-button svg {
-    @apply mr-2;
-    min-width: 22px;
-    max-width: 22px;
-  }
-
-  .router-p {
-    display: inline-flex;
-    align-items: center;
-  }
-*/
 
   /* style colors in menu */
   .p-div {

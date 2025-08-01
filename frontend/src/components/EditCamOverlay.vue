@@ -1,8 +1,8 @@
 <template>
 	<div class="p-4">
 		<div class="flex">
-			<HIcon name="BugAntIcon" class="h-8 text-white"/>
-			<h1 class="mt-0 ml-2">Edit CAM Overlay</h1>
+			<HIcon name="PencilSquareIcon" class="h-8 text-white"/>
+			<h1 class="mt-0 ml-2">Edit Cam Overlay</h1>
 		</div>
 		<p class="mt-2">Here you can edit the overlay for each camera.</p>
 		<!-- Toolbar for mode selection -->
@@ -16,7 +16,7 @@
 		<!-- Konva drawing area -->
 		<v-stage :config="configKonva" @mousedown="handleMouseDown" @mousemove="handleMouseMove" @mouseup="handleMouseUp" @click="handleSelect">
 			<v-layer>
-				<v-rect :config="{ x: 0, y: 0, width: configKonva.width, height: configKonva.height, fill: '#e5e7eb' }" />
+				<v-image :config="{ x: 0, y: 0, width: configKonva.width, height: configKonva.height, image: imageObj }" />
 				<v-line v-for="(line, idx) in filteredLines" :key="'line-' + idx" :config="line.config"></v-line>
 				<v-arrow v-for="(arrow, idx) in filteredArrows" :key="'arrow-' + idx" :config="arrow.config"></v-arrow>
 				<v-text v-for="(text, idx) in filteredTexts"
@@ -43,13 +43,13 @@
       @blur="confirmTextInput"
       placeholder="Enter text..."
     />
-		<hr>
 	</div>
 </template>
 
 <script setup >
-import { ref, reactive, computed } from 'vue';
+import { ref, reactive, computed, onMounted } from 'vue';
 import HIcon from '@/components/HIcon.vue'
+import strasseImg from '@/assets/strasse_720p.jpeg';
 
 const configKonva = reactive({
   width: 1280,
@@ -76,7 +76,7 @@ const filteredArrows = computed(() => lines.value.filter(item => item.type === '
 const filteredTexts = computed(() => lines.value.filter(item => item.type === 'text'));
 
 function snap_coordinates(x, y) {
-  let grid = 25; // Snap to grid every 25 pixels
+  let grid = 10; // Snap to grid every 25 pixels
   let snapX = Math.round(x / grid) * grid;
   let snapY = Math.round(y / grid) * grid;
   // console.log(`Snapping coordinates: (${x}, ${y}) to (${snapX}, ${snapY})`);
@@ -310,6 +310,25 @@ function handleTextDragEnd(e, textObj) {
   textObj.config.x = pos.x;
   textObj.config.y = pos.y;
 }
+
+const imageObj = ref(null);
+onMounted(() => {
+  const img = new window.Image();
+  img.src = strasseImg;
+  img.onload = () => {
+    imageObj.value = img;
+  };
+});
+</script>
+
+<script>
+  export default {
+	data() {
+		return {
+			lines: [],
+		};
+	}
+  };
 </script>
 
 <style scoped>
