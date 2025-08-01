@@ -18,7 +18,18 @@
 				<label class="text-sm text-gray-200">Stroke width:</label>
 				<input type="number" min="1" max="20" v-model.number="selectedObject.config.strokeWidth" class="w-16 px-1 py-0.5 border rounded" />
 				<label class="text-sm text-gray-200">Color:</label>
-				<input type="color" v-model="selectedObject.config.stroke" class="w-8 h-8 p-0 border rounded" />
+				<input type="color"
+				  :value="selectedObject.config.stroke"
+				  @input="onArrowLineColorChange($event.target.value)"
+				  class="w-8 h-8 p-0 border rounded"
+				/>
+			</div>
+			<!-- Font size/color controls for selected text -->
+			<div v-if="mode === 'move' && selectedObject && selectedObject.type === 'text'" class="flex items-center space-x-2 ml-4">
+				<label class="text-sm text-gray-200">Font size:</label>
+				<input type="number" min="8" max="100" v-model.number="selectedObject.config.fontSize" class="w-16 px-1 py-0.5 border rounded" />
+				<label class="text-sm text-gray-200">Color:</label>
+				<input type="color" v-model="selectedObject.config.fill" class="w-8 h-8 p-0 border rounded" />
 			</div>
 		</div>
 		<!-- Konva drawing area -->
@@ -250,7 +261,36 @@ export default {
         let minDist = Infinity;
         let closest = null;
         for (const item of this.overlays) {
-          if (item.type === 'text') continue;
+          if (item.type === 'text') {
+            // Check if click is inside text bounding box
+            const textCfg = item.config;
+            const fontSize = textCfg.fontSize || 20;
+            let width = 0;
+            try {
+              const stage = objOrEvent.target.getStage();
+              const layer = stage.findOne('Layer');
+              if (layer && stage) {
+                const context = layer.getContext()._context;
+                context.save();
+                context.font = `${fontSize}px Arial`;
+                width = context.measureText(textCfg.text || '').width;
+                context.restore();
+              }
+            } catch {
+              width = (textCfg.text?.length || 1) * fontSize * 0.6;
+            }
+            const height = fontSize;
+            if (
+              mx >= textCfg.x &&
+              mx <= textCfg.x + width &&
+              my >= textCfg.y &&
+              my <= textCfg.y + height
+            ) {
+              minDist = 0;
+              closest = item;
+            }
+            continue;
+          }
           const pts = item.config.points;
           if (pts.length < 4) continue;
           const dist = this.distanceToSegment(mx, my, pts[0], pts[1], pts[2], pts[3]);
@@ -306,6 +346,13 @@ export default {
       const pos = e.target.position();
       textObj.config.x = pos.x;
       textObj.config.y = pos.y;
+    },
+    onArrowLineColorChange(color) {
+      if (!this.selectedObject) return;
+      this.selectedObject.config.stroke = color;
+      if (this.selectedObject.type === 'arrow') {
+        this.selectedObject.config.fill = color;
+      }
     }
   },
   mounted() {
