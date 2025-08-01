@@ -47,299 +47,276 @@
 	</div>
 </template>
 
-<script setup >
-import { ref, reactive, computed, onMounted, getCurrentInstance } from 'vue';
-import HIcon from '@/components/HIcon.vue'
+<script>
+import { ref, reactive, computed, onMounted } from 'vue';
+import HIcon from '@/components/HIcon.vue';
 import strasseImg from '@/assets/strasse_720p.jpeg';
 
-const configKonva = reactive({
-  width: 1280,
-  height: 720
-});
-
-const isDrawing = ref(false);
-const currentLine = ref(null);
-const mode = ref('line'); // 'line', 'arrow', 'text', 'move', or 'delete'
-
-const textInput = ref('');
-const textInputVisible = ref(false);
-const textInputPos = ref({ x: 0, y: 0 });
-const textInputStagePos = ref({ x: 0, y: 0 });
-const textInputRef = ref(null);
-
-const selectedObject = ref(null); // The selected overlay object
-const draggingHandle = ref(null); // 'start' or 'end' or null
-const hitTolerance = ref(12); // pixels allowed to miss an object by
-
-// Use getCurrentInstance to access proxy for this.overlays
-const internalInstance = getCurrentInstance();
-const overlays = computed({
-  get() {
-    return internalInstance?.proxy?.overlays_intern || [];
+export default {
+  components: { HIcon },
+  data() {
+    return {
+      overlays_intern: [],
+      configKonva: {
+        width: 1280,
+        height: 720
+      },
+	  grid_size: 10,
+      isDrawing: false,
+      currentLine: null,
+      mode: 'line',
+      textInput: '',
+      textInputVisible: false,
+      textInputPos: { x: 0, y: 0 },
+      textInputStagePos: { x: 0, y: 0 },
+      selectedObject: null,
+      draggingHandle: null,
+      hitTolerance: 12,
+      imageObj: null,
+    };
   },
-  set(val) {
-    if (internalInstance?.proxy) internalInstance.proxy.overlays_intern = val;
-  }
-});
-
-const filteredLines = computed(() => overlays.value.filter(item => item.type === 'line'));
-const filteredArrows = computed(() => overlays.value.filter(item => item.type === 'arrow'));
-const filteredTexts = computed(() => overlays.value.filter(item => item.type === 'text'));
-
-function snap_coordinates(x, y) {
-  let grid = 10; // Snap to grid every 25 pixels
-  let snapX = Math.round(x / grid) * grid;
-  let snapY = Math.round(y / grid) * grid;
-  // console.log(`Snapping coordinates: (${x}, ${y}) to (${snapX}, ${snapY})`);
-  return [snapX, snapY];
-}
-
-function getRelativePointerPos(e) {
-  const stage = e.target.getStage();
-  const pointer = stage.getPointerPosition();
-  return [pointer.x, pointer.y];
-}
-
-function handleMouseDown(e) {
-  if (mode.value === 'move') return; // Don't draw in move mode
-  if (mode.value === 'delete') {
-    let [mx, my] = getRelativePointerPos(e);
-	[mx, my] = snap_coordinates(mx, my);
-    let minDist = Infinity;
-    let closestIdx = -1;
-    overlays.value.forEach((item, idx) => {
-      if (item.type === 'text') {
-        const textCfg = item.config;
-        const fontSize = textCfg.fontSize || 20;
-        // Estimate width using canvas context for better accuracy
-        let width = 0;
-        try {
-          const stage = e.target.getStage();
-          const layer = stage.findOne('Layer');
-          if (layer && stage) {
-            const context = layer.getContext()._context;
-            context.save();
-            context.font = `${fontSize}px Arial`;
-            width = context.measureText(textCfg.text || '').width;
-            context.restore();
+  computed: {
+    overlays: {
+      get() { return this.overlays_intern; },
+      set(val) { this.overlays_intern = val; }
+    },
+    filteredLines() {
+      return this.overlays.filter(item => item.type === 'line');
+    },
+    filteredArrows() {
+      return this.overlays.filter(item => item.type === 'arrow');
+    },
+    filteredTexts() {
+      return this.overlays.filter(item => item.type === 'text');
+    }
+  },
+  methods: {
+    snap_coordinates(x, y) {
+      let snapX = Math.round(x / this.grid_size) * this.grid_size;
+      let snapY = Math.round(y / this.grid_size) * this.grid_size;
+      return [snapX, snapY];
+    },
+    getRelativePointerPos(e) {
+      const stage = e.target.getStage();
+      const pointer = stage.getPointerPosition();
+      return [pointer.x, pointer.y];
+    },
+    handleMouseDown(e) {
+      if (this.mode === 'move') return;
+      if (this.mode === 'delete') {
+        let [mx, my] = this.getRelativePointerPos(e);
+        [mx, my] = this.snap_coordinates(mx, my);
+        let minDist = Infinity;
+        let closestIdx = -1;
+        this.overlays.forEach((item, idx) => {
+          if (item.type === 'text') {
+            const textCfg = item.config;
+            const fontSize = textCfg.fontSize || 20;
+            let width = 0;
+            try {
+              const stage = e.target.getStage();
+              const layer = stage.findOne('Layer');
+              if (layer && stage) {
+                const context = layer.getContext()._context;
+                context.save();
+                context.font = `${fontSize}px Arial`;
+                width = context.measureText(textCfg.text || '').width;
+                context.restore();
+              }
+            } catch {
+              width = (textCfg.text?.length || 1) * fontSize * 0.6;
+            }
+            const height = fontSize;
+            if (
+              mx >= textCfg.x &&
+              mx <= textCfg.x + width &&
+              my >= textCfg.y &&
+              my <= textCfg.y + height
+            ) {
+              minDist = 0;
+              closestIdx = idx;
+            }
+          } else {
+            const pts = item.config.points;
+            if (pts && pts.length >= 4) {
+              const dist = this.distanceToSegment(mx, my, pts[0], pts[1], pts[2], pts[3]);
+              if (dist < minDist && dist <= this.hitTolerance) {
+                minDist = dist;
+                closestIdx = idx;
+              }
+            }
           }
-        } catch {
-          width = (textCfg.text?.length || 1) * fontSize * 0.6;
+        });
+        if (closestIdx !== -1) {
+          this.overlays.splice(closestIdx, 1);
         }
-        const height = fontSize;
-        // Fix: y is the baseline, so bounding box is y to y + height
-        if (
-          mx >= textCfg.x &&
-          mx <= textCfg.x + width &&
-          my >= textCfg.y &&
-          my <= textCfg.y + height
-        ) {
-          minDist = 0;
-          closestIdx = idx;
+        return;
+      }
+      if (this.mode === 'text') {
+        const pos = this.getRelativePointerPos(e);
+        this.textInputPos = { x: pos[0], y: pos[1] };
+        const stage = e.target.getStage();
+        const containerRect = stage.container().getBoundingClientRect();
+        this.textInputStagePos = {
+          x: containerRect.left + pos[0],
+          y: containerRect.top + pos[1]
+        };
+        this.textInput = '';
+        this.textInputVisible = true;
+        return;
+      }
+      this.isDrawing = true;
+      const pos = this.getRelativePointerPos(e);
+      if (this.mode === 'line') {
+        this.currentLine = {
+          type: 'line',
+          config: {
+            points: [...pos, ...pos],
+            stroke: 'blue',
+            strokeWidth: 2,
+            lineCap: 'round',
+            lineJoin: 'round',
+          }
+        };
+      } else if (this.mode === 'arrow') {
+        this.currentLine = {
+          type: 'arrow',
+          config: {
+            points: [...pos, ...pos],
+            pointerLength: 10,
+            pointerWidth: 10,
+            fill: 'blue',
+            stroke: 'blue',
+            strokeWidth: 2,
+            lineCap: 'round',
+            lineJoin: 'round',
+          }
+        };
+      }
+      if (this.currentLine) this.overlays.push(this.currentLine);
+    },
+    handleMouseMove(e) {
+      if (this.mode === 'move' && this.selectedObject && this.draggingHandle) {
+        const pos = this.getRelativePointerPos(e);
+        const points = this.selectedObject.config.points;
+        let [snapX, snapY] = this.snap_coordinates(pos[0], pos[1]);
+        if (this.draggingHandle === 'start') {
+          points[0] = snapX;
+          points[1] = snapY;
+        } else if (this.draggingHandle === 'end') {
+          points[2] = snapX;
+          points[3] = snapY;
         }
-      } else {
-        const pts = item.config.points;
-        if (pts && pts.length >= 4) {
-          const dist = distanceToSegment(mx, my, pts[0], pts[1], pts[2], pts[3]);
-          if (dist < minDist && dist <= hitTolerance.value) {
+        return;
+      }
+      if (!this.isDrawing) return;
+      const pos = this.getRelativePointerPos(e);
+      const last = this.currentLine;
+      if (last) {
+        last.config.points = [last.config.points[0], last.config.points[1], pos[0], pos[1]];
+      }
+    },
+    handleMouseUp(e) {
+      if (this.mode === 'move') {
+        this.draggingHandle = null;
+        return;
+      }
+      this.isDrawing = false;
+      this.currentLine = null;
+    },
+    distanceToSegment(px, py, x1, y1, x2, y2) {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      if (dx === 0 && dy === 0) {
+        return Math.hypot(px - x1, py - y1);
+      }
+      const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / (dx * dx + dy * dy)));
+      const projX = x1 + t * dx;
+      const projY = y1 + t * dy;
+      return Math.hypot(px - projX, py - projY);
+    },
+    handleSelect(objOrEvent) {
+      if (this.mode !== 'move') return;
+      if (objOrEvent && objOrEvent.evt) {
+        const [mx, my] = this.getRelativePointerPos(objOrEvent);
+        let minDist = Infinity;
+        let closest = null;
+        for (const item of this.overlays) {
+          if (item.type === 'text') continue;
+          const pts = item.config.points;
+          if (pts.length < 4) continue;
+          const dist = this.distanceToSegment(mx, my, pts[0], pts[1], pts[2], pts[3]);
+          if (dist < minDist && dist <= this.hitTolerance) {
             minDist = dist;
-            closestIdx = idx;
+            closest = item;
           }
         }
+        this.selectedObject = closest;
+      } else {
+        this.selectedObject = objOrEvent;
       }
-    });
-    if (closestIdx !== -1) {
-      overlays.value.splice(closestIdx, 1);
-    }
-    return;
-  }
-  if (mode.value === 'text') {
-    const pos = getRelativePointerPos(e);
-    textInputPos.value = { x: pos[0], y: pos[1] };
-    // Convert stage coordinates to page coordinates for input placement
-    const stage = e.target.getStage();
-    const containerRect = stage.container().getBoundingClientRect();
-    textInputStagePos.value = {
-      x: containerRect.left + pos[0],
-      y: containerRect.top + pos[1]
-    };
-    textInput.value = '';
-    textInputVisible.value = true;
-    setTimeout(() => {
-      if (textInputRef.value) textInputRef.value.focus();
-    }, 0);
-    return;
-  }
-  isDrawing.value = true;
-  const pos = getRelativePointerPos(e);
-  if (mode.value === 'line') {
-    currentLine.value = {
-      type: 'line',
-      config: {
-        points: [...pos, ...pos],
-        stroke: 'blue',
-        strokeWidth: 2,
-        lineCap: 'round',
-        lineJoin: 'round',
-      }
-    };
-  } else if (mode.value === 'arrow') {
-    currentLine.value = {
-      type: 'arrow',
-      config: {
-        points: [...pos, ...pos],
-        pointerLength: 10,
-        pointerWidth: 10,
-        fill: 'blue',
-        stroke: 'blue',
-        strokeWidth: 2,
-        lineCap: 'round',
-        lineJoin: 'round',
-      }
-    };
-  }
-  if (currentLine.value) overlays.value.push(currentLine.value);
-}
-
-function handleMouseMove(e) {
-  // If dragging a handle in move mode, update the points directly
-  if (mode.value === 'move' && selectedObject.value && draggingHandle.value) {
-    const pos = getRelativePointerPos(e);
-    const points = selectedObject.value.config.points;
-	let [snapX, snapY] = snap_coordinates(pos[0], pos[1]);
-    if (draggingHandle.value === 'start') {  // start of the line / arrow
-      points[0] = snapX;
-      points[1] = snapY;
-    } else if (draggingHandle.value === 'end') {  // end of the line / arrow
-      points[2] = snapX;
-      points[3] = snapY;
-    }
-    return;
-  }
-  // If not drawing, do nothing
-  if (!isDrawing.value) return;
-  // If drawing, update the current line's end point
-  const pos = getRelativePointerPos(e);
-  const last = currentLine.value;
-  if (last) {
-    last.config.points = [last.config.points[0], last.config.points[1], pos[0], pos[1]];
-  }
-}
-
-function handleMouseUp(e) {
-  // If dragging a handle in move mode, just stop dragging
-  if (mode.value === 'move') {
-    draggingHandle.value = null;
-    return;
-  }
-  isDrawing.value = false;
-  currentLine.value = null;
-}
-
-function distanceToSegment(px, py, x1, y1, x2, y2) {
-  // Calculate the distance from point (px,py) to the segment (x1,y1)-(x2,y2)
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  if (dx === 0 && dy === 0) {
-    return Math.hypot(px - x1, py - y1);
-  }
-  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / (dx * dx + dy * dy)));
-  const projX = x1 + t * dx;
-  const projY = y1 + t * dy;
-  return Math.hypot(px - projX, py - projY);
-}
-
-function handleSelect(objOrEvent) {
-  // If not in move mode, do nothing
-  if (mode.value !== 'move') return;
-  // If called from click event, find closest object
-  if (objOrEvent && objOrEvent.evt) {
-    const [mx, my] = getRelativePointerPos(objOrEvent);
-    let minDist = Infinity;
-    let closest = null;
-    for (const item of overlays.value) {
-      if (item.type === 'text') continue;
-      const pts = item.config.points;
-      if (pts.length < 4) continue;
-      const dist = distanceToSegment(mx, my, pts[0], pts[1], pts[2], pts[3]);
-      if (dist < minDist && dist <= hitTolerance.value) {
-        minDist = dist;
-        closest = item;
-      }
-    }
-    selectedObject.value = closest;
-  } else {
-    // Called directly with object (legacy, e.g. from @click)
-    selectedObject.value = objOrEvent;
-  }
-}
-
-function handleHandleDown(e, which) {
-  // If not in move mode, do nothing
-  if (mode.value !== 'move') return;
-  draggingHandle.value = which;
-  e.cancelBubble = true; // Prevent stage mousedown
-}
-
-function handleConfig(which) {
-  if (!selectedObject.value) return {};
-  const points = selectedObject.value.config.points;
-  const [x, y] = which === 'start' ? [points[0], points[1]] : [points[2], points[3]];
-  return {
-    x,
-    y,
-    radius: 6,
-    fill: 'red',
-    stroke: 'white',
-    strokeWidth: 2,
-    draggable: false,
-    listening: true,
-    visible: true,
-  };
-}
-
-function confirmTextInput() {
-  if (textInput.value.trim() !== '') {
-    overlays.value.push({
-      type: 'text',
-      config: {
-        x: textInputPos.value.x,
-        y: textInputPos.value.y,
-        text: textInput.value,
-        fontSize: 20,
-        fill: 'black',
-        draggable: false,
-      }
-    });
-  }
-  textInputVisible.value = false;
-  textInput.value = '';
-}
-
-function handleTextDragEnd(e, textObj) {
-  const pos = e.target.position();
-  textObj.config.x = pos.x;
-  textObj.config.y = pos.y;
-}
-
-const imageObj = ref(null);
-onMounted(() => {
-  const img = new window.Image();
-  img.src = strasseImg;
-  img.onload = () => {
-    imageObj.value = img;
-  };
-});
-</script>
-
-<script>
-  export default {
-    data() {
+    },
+    handleHandleDown(e, which) {
+      if (this.mode !== 'move') return;
+      this.draggingHandle = which;
+      e.cancelBubble = true;
+    },
+    handleConfig(which) {
+      if (!this.selectedObject) return {};
+      const points = this.selectedObject.config.points;
+      const [x, y] = which === 'start' ? [points[0], points[1]] : [points[2], points[3]];
       return {
-        overlays_intern: [],
+        x,
+        y,
+        radius: 6,
+        fill: 'red',
+        stroke: 'white',
+        strokeWidth: 2,
+        draggable: false,
+        listening: true,
+        visible: true,
       };
+    },
+    confirmTextInput() {
+      if (this.textInput.trim() !== '') {
+        this.overlays.push({
+          type: 'text',
+          config: {
+            x: this.textInputPos.x,
+            y: this.textInputPos.y,
+            text: this.textInput,
+            fontSize: 20,
+            fill: 'black',
+            draggable: false,
+          }
+        });
+      }
+      this.textInputVisible = false;
+      this.textInput = '';
+    },
+    handleTextDragEnd(e, textObj) {
+      const pos = e.target.position();
+      textObj.config.x = pos.x;
+      textObj.config.y = pos.y;
     }
-  };
+  },
+  mounted() {
+    const img = new window.Image();
+    img.src = strasseImg;
+    img.onload = () => {
+      this.imageObj = img;
+    };
+  },
+  watch: {
+    textInputVisible(val) {
+      if (val) {
+        setTimeout(() => {
+          if (this.$refs.textInputRef) this.$refs.textInputRef.focus();
+        }, 0);
+      }
+    }
+  }
+};
 </script>
 
 <style scoped>
