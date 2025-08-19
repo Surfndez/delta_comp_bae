@@ -13,6 +13,14 @@
 			<button @click="mode = 'move'" :class="mode === 'move' ? 'bg-blue-500 text-white' : 'bg-gray-200 text-black'">Move</button>
 			<button @click="mode = 'delete'" :class="mode === 'delete' ? 'bg-red-500 text-white' : 'bg-gray-200 text-black'">Delete</button>
 
+			<!-- Headless UI Switch for grid snap -->
+      <Switch v-model="snapToGrid" class="ml-2 rouded-full bg-transparent border-transparent">
+        <span class="sr-only">Snap to grid</span>
+        <span :class="snapToGrid ? 'bg-blue-600' : 'bg-gray-300'" class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors">
+          <span :class="snapToGrid ? 'translate-x-6' : 'translate-x-1'" class="inline-block h-4 w-4 transform rounded-full bg-white transition-transform"></span>
+        </span>
+        <span class="ml-2 text-l text-gray-50 select-none">Snap to grid</span>
+      </Switch>
 			<!-- Stroke/color controls for selected line/arrow -->
 			<div v-if="mode === 'move' && selectedObject && (selectedObject.type === 'line' || selectedObject.type === 'arrow')" class="flex items-center space-x-2 ml-4">
 				<label class="text-sm text-gray-200">Stroke width:</label>
@@ -48,8 +56,8 @@
 					@dragend="(e) => handleTextDragEnd(e, text)"
 				></v-text>
 				<!-- Handles for selected object -->
-				<v-circle v-if="selectedObject" :config="handleConfig('start')" @mousedown="(e) => handleHandleDown(e, 'start')"></v-circle>
-				<v-circle v-if="selectedObject" :config="handleConfig('end')" @mousedown="(e) => handleHandleDown(e, 'end')"></v-circle>
+				<v-circle v-if="selectedObject && (selectedObject.type === 'line' || selectedObject.type === 'arrow')" :config="handleConfig('start')" @mousedown="(e) => handleHandleDown(e, 'start')"></v-circle>
+				<v-circle v-if="selectedObject && (selectedObject.type === 'line' || selectedObject.type === 'arrow')" :config="handleConfig('end')" @mousedown="(e) => handleHandleDown(e, 'end')"></v-circle>
 			</v-layer>
 		</v-stage>
 		<!-- Text input for adding text -->
@@ -70,9 +78,10 @@
 import { ref, reactive, computed, onMounted } from 'vue';
 import HIcon from '@/components/HIcon.vue';
 import strasseImg from '@/assets/strasse_720p.jpeg';
+import { Switch } from '@headlessui/vue';
 
 export default {
-  components: { HIcon },
+  components: { HIcon, Switch },
   data() {
     return {
       overlays_intern: [],
@@ -80,7 +89,8 @@ export default {
         width: 1280,
         height: 720
       },
-	  grid_size: 10,
+      grid_size: 10,
+      snapToGrid: true,
       isDrawing: false,
       currentLine: null,
       mode: 'line',
@@ -363,6 +373,9 @@ export default {
     };
   },
   watch: {
+    snapToGrid(val) {
+      this.grid_size = val ? 10 : 1;
+    },
     textInputVisible(val) {
       if (val) {
         setTimeout(() => {
