@@ -1,0 +1,12 @@
+[project]
+name = "bae-application"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+	"fastapi>=0.116.1",
+	"faststream[cli,nats]>=0.5.48",
+	"opencv-python",
+	"uvicorn>=0.35.0",
+]

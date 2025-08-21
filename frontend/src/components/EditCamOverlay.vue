@@ -23,9 +23,9 @@
       </Switch>
 			<!-- Stroke/color controls for selected line/arrow -->
 			<div v-if="mode === 'move' && selectedObject && (selectedObject.type === 'line' || selectedObject.type === 'arrow')" class="flex items-center space-x-2 ml-4">
-				<label class="text-sm text-gray-200">Stroke width:</label>
+				<label class="text-l text-gray-50">Stroke width:</label>
 				<input type="number" min="1" max="20" v-model.number="selectedObject.config.strokeWidth" class="w-16 px-1 py-0.5 border rounded" />
-				<label class="text-sm text-gray-200">Color:</label>
+				<label class="text-l text-gray-50">Color:</label>
 				<input type="color"
 				  :value="selectedObject.config.stroke"
 				  @input="onArrowLineColorChange($event.target.value)"
@@ -34,9 +34,9 @@
 			</div>
 			<!-- Font size/color controls for selected text -->
 			<div v-if="mode === 'move' && selectedObject && selectedObject.type === 'text'" class="flex items-center space-x-2 ml-4">
-				<label class="text-sm text-gray-200">Font size:</label>
+				<label class="text-l text-gray-50">Font size:</label>
 				<input type="number" min="8" max="100" v-model.number="selectedObject.config.fontSize" class="w-16 px-1 py-0.5 border rounded" />
-				<label class="text-sm text-gray-200">Color:</label>
+				<label class="text-l text-gray-50">Color:</label>
 				<input type="color" v-model="selectedObject.config.fill" class="w-8 h-8 p-0 border rounded" />
 			</div>
 		</div>
@@ -58,6 +58,7 @@
 				<!-- Handles for selected object -->
 				<v-circle v-if="selectedObject && (selectedObject.type === 'line' || selectedObject.type === 'arrow')" :config="handleConfig('start')" @mousedown="(e) => handleHandleDown(e, 'start')"></v-circle>
 				<v-circle v-if="selectedObject && (selectedObject.type === 'line' || selectedObject.type === 'arrow')" :config="handleConfig('end')" @mousedown="(e) => handleHandleDown(e, 'end')"></v-circle>
+				<v-circle v-if="selectedObject && (selectedObject.type === 'line' || selectedObject.type === 'arrow')" :config="handleConfig('middle')" @mousedown="(e) => handleHandleDown(e, 'middle')"></v-circle>
 			</v-layer>
 		</v-stage>
 		<!-- Text input for adding text -->
@@ -201,7 +202,7 @@ export default {
           type: 'line',
           config: {
             points: [...pos, ...pos],
-            stroke: 'blue',
+            stroke: '#0000ff',
             strokeWidth: 2,
             lineCap: 'round',
             lineJoin: 'round',
@@ -214,8 +215,8 @@ export default {
             points: [...pos, ...pos],
             pointerLength: 10,
             pointerWidth: 10,
-            fill: 'blue',
-            stroke: 'blue',
+            fill: '#0000ff',
+            stroke: '#0000ff',
             strokeWidth: 2,
             lineCap: 'round',
             lineJoin: 'round',
@@ -228,13 +229,23 @@ export default {
       if (this.mode === 'move' && this.selectedObject && this.draggingHandle) {
         const pos = this.getRelativePointerPos(e);
         const points = this.selectedObject.config.points;
-        let [snapX, snapY] = this.snap_coordinates(pos[0], pos[1]);
         if (this.draggingHandle === 'start') {
+          let [snapX, snapY] = this.snap_coordinates(pos[0], pos[1]);
           points[0] = snapX;
           points[1] = snapY;
         } else if (this.draggingHandle === 'end') {
+          let [snapX, snapY] = this.snap_coordinates(pos[0], pos[1]);
           points[2] = snapX;
           points[3] = snapY;
+        } else if (this.draggingHandle === 'middle' && this._dragStart) {
+          // Move both endpoints by the mouse delta
+          const [startX, startY] = this._dragStart.mouse;
+          const dx = pos[0] - startX;
+          const dy = pos[1] - startY;
+          points[0] = this._dragStart.points[0] + dx;
+          points[1] = this._dragStart.points[1] + dy;
+          points[2] = this._dragStart.points[2] + dx;
+          points[3] = this._dragStart.points[3] + dy;
         }
         return;
       }
@@ -248,6 +259,7 @@ export default {
     handleMouseUp(e) {
       if (this.mode === 'move') {
         this.draggingHandle = null;
+        this._dragStart = null;
         return;
       }
       this.isDrawing = false;
@@ -317,17 +329,33 @@ export default {
     handleHandleDown(e, which) {
       if (this.mode !== 'move') return;
       this.draggingHandle = which;
+      if (which === 'middle') {
+        // Store initial mouse and points for delta calculation
+        const pos = this.getRelativePointerPos(e);
+        this._dragStart = {
+          mouse: pos,
+          points: [...this.selectedObject.config.points],
+        };
+      }
       e.cancelBubble = true;
     },
     handleConfig(which) {
       if (!this.selectedObject) return {};
       const points = this.selectedObject.config.points;
-      const [x, y] = which === 'start' ? [points[0], points[1]] : [points[2], points[3]];
+      let x, y;
+      if (which === 'start') {
+        [x, y] = [points[0], points[1]];
+      } else if (which === 'end') {
+        [x, y] = [points[2], points[3]];
+      } else if (which === 'middle') {
+        x = (points[0] + points[2]) / 2;
+        y = (points[1] + points[3]) / 2;
+      }
       return {
         x,
         y,
         radius: 6,
-        fill: 'red',
+        fill: which === 'middle' ? 'orange' : 'red',
         stroke: 'white',
         strokeWidth: 2,
         draggable: false,
@@ -371,6 +399,9 @@ export default {
     img.onload = () => {
       this.imageObj = img;
     };
+    this.imageObj = img
+    window.imageObj = this.imageObj
+    console.log(img);
   },
   watch: {
     snapToGrid(val) {

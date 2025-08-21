@@ -1,2 +1,16 @@
 dist
 node_modules
+
+# general ignores
+.venv*
+dist
+__pycache__/
+*.pyc
+*.egg-info
+.ruff_cache
+
+# Project specific ignores
+.python-version
+*.mp4
+*.jpg
+!sample_input/*
