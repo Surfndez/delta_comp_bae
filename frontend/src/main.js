@@ -64,10 +64,10 @@ const conn = wsconnect({
 			//console.log("Received cam message:", msg)
 			let data = msg.string()
 			data = JSON.parse(data)
-			console.log("Decoded cam data:", data)
+			//console.log("Decoded cam data:", data)
 			let frame = "data:image/jpeg;base64," + data["frame"]
 			window.imageObj.src = frame
-			console.log(window.imageObj)
+			//console.log(window.imageObj)
 		},
 	})
 	console.log("Subscribed to cam_streaming.stream_frame.cam_0")

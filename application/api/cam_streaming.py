@@ -39,6 +39,6 @@ async def stream_cam_frame(cam_id: str, frame: str):
 	return-schema: None
 	"""
 	subject = f"cam_streaming.stream_frame.{cam_id}"
-	logger.info(f"Streaming frame of cam: {cam_id} to: {subject}")
+	#logger.info(f"Streaming frame of cam: {cam_id} to: {subject}")
 	async with NatsBroker() as broker:
 		await broker.publish(json.dumps({"cam_id": cam_id, "frame": frame}), subject=subject)

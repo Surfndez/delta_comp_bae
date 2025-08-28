@@ -39,9 +39,11 @@
 				<label class="text-l text-gray-50">Color:</label>
 				<input type="color" v-model="selectedObject.config.fill" class="w-8 h-8 p-0 border rounded" />
 			</div>
+      <!-- Save overlay -->
+      <button @click="save_overlay" class="ml-auto bg-green-500 text-white px-4 py-2 rounded">Save Overlay</button>
 		</div>
 		<!-- Konva drawing area -->
-		<v-stage :config="configKonva" @mousedown="handleMouseDown" @mousemove="handleMouseMove" @mouseup="handleMouseUp" @click="handleSelect">
+		<v-stage :config="configKonva" @mousedown="handleMouseDown" @mousemove="handleMouseMove" @mouseup="handleMouseUp" @click="handleSelect" ref="stageRef">
 			<v-layer>
 				<v-image :config="{ x: 0, y: 0, width: configKonva.width, height: configKonva.height, image: imageObj }" />
 				<v-line v-for="(line, idx) in filteredLines" :key="'line-' + idx" :config="line.config"></v-line>
@@ -114,7 +116,7 @@ export default {
       return this.overlays.filter(item => item.type === 'line');
     },
     filteredArrows() {
-      return this.overlays.filter(item => item.type === 'arrow');
+      return this.overlays.filter(item => item.type === 'arrow2');
     },
     filteredTexts() {
       return this.overlays.filter(item => item.type === 'text');
@@ -391,6 +393,19 @@ export default {
       if (this.selectedObject.type === 'arrow') {
         this.selectedObject.config.fill = color;
       }
+    },
+    save_overlay() {
+      // save the current overlay as an png and json description
+      console.log("Saving overlays...");
+      const stage = this.$refs.stageRef.getStage();
+      let src = this.imageObj.src
+      this.imageObj.src = ""
+      console.log(this.imageObj)
+      
+      const dataURL = stage.toDataURL({ pixelRatio: 1 });
+      this.imageObj.src = src
+      console.log("Overlay saved as PNG:", dataURL);
+
     }
   },
   mounted() {
