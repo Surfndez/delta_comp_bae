@@ -9,6 +9,7 @@ import('@/fonts.css')
 
 // import vue components and configure router
 import EditCamOverlay from "@/components/EditCamOverlay.vue"
+import EditCamPBP from "@/components/EditCamPBP.vue"
 import EditCamPIP from "@/components/EditCamPIP.vue"
 import PageNotFound from "@/components/PageNotFound.vue"
 
@@ -26,6 +27,11 @@ const router = createRouter({
 			path: '/config/cam_pip',
 			component: EditCamPIP,
 			name: "EditCamPIP",
+		},
+		{
+			path: '/config/cam_pbp',
+			component: EditCamPBP,
+			name: "EditCamPBP",
 		},
 		{
 			path: '/:pathMatch(.*)*',

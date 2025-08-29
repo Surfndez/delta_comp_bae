@@ -50,8 +50,11 @@
 		<v-stage :config="configKonva" @mousedown="handleMouseDown" @mousemove="handleMouseMove"
 			@mouseup="handleMouseUp" @click="handleSelect" ref="stageRef">
 			<v-layer>
-				<v-image
+				<!-- Background image -->
+				<v-image v-if="konva_task == 'overlay' || konva_task == 'pip'"
 					:config="{ x: 0, y: 0, width: configKonva.width, height: configKonva.height, image: imageObj }" />
+				
+				<!-- Elements for pip mode -->
 				<v-image v-if="konva_task == 'pip'"
 					:config="{ x: pip_position.x, y: pip_position.y, width: pip_position.width, height: pip_position.height, image: imageObj }" />
                 <!-- Pip mode handles: top-left (tl) and bottom-right (br) -->
@@ -61,6 +64,29 @@
                 <v-circle v-if="konva_task == 'pip'"
                     :config="pipHandleConfig('br')"
                     @mousedown="(e) => handlePipHandleDown(e, 'br')"></v-circle>
+				
+				<!-- Elements for pbp mode -->
+				 <v-image v-if="konva_task == 'pbp'"
+				 	:crop="{ x: 0, y: pbp_positions.y_top, width: configKonva.width, height: pbp_positions.height_top }"
+					:config="{ x: 0, y: 0, width: configKonva.width, height: pbp_positions.height_top, image: imageObj }" />
+				<v-image v-if="konva_task == 'pbp'"
+				 	:crop="{ x: 0, y: pbp_positions.y_bottom, width: configKonva.width, height: configKonva.height - pbp_positions.height_top }"
+					:config="{ x: 0, y: pbp_positions.height_top, width: configKonva.width, height: configKonva.height - pbp_positions.height_top, image: imageObj }" />
+				<!-- Draggable split arrow for pbp mode (vertical only) -->
+				<!-- arrow positioned at (0, height_top) with local points at y=0 to avoid double movement -->
+				<v-arrow v-if="konva_task == 'pbp'" :config="{
+					x: 0,
+					y: pbp_positions.height_top,
+					points: [0, 0, 10, 0],
+					stroke: 'red',
+					fill: 'red',
+					strokeWidth: 1,
+					draggable: true,
+					dragBoundFunc: makePbpDragBound(0)
+				}"
+				@dragmove="handlePbpDragMove" @dragend="handlePbpDragEnd"></v-arrow>
+				
+				<!-- Drawn objects -->
 				<v-line v-for="(line, idx) in filteredLines" :key="'line-' + idx" :config="line.config"></v-line>
 				<v-arrow v-for="(arrow, idx) in filteredArrows" :key="'arrow-' + idx" :config="arrow.config"></v-arrow>
 				<v-text v-for="(text, idx) in filteredTexts" :key="'text-' + idx" :config="{
@@ -81,6 +107,7 @@
 		<input v-if="textInputVisible" ref="textInputRef" v-model="textInput"
 			:style="{ position: 'fixed', left: textInputStagePos.x + 'px', top: textInputStagePos.y + 'px', zIndex: 1000, fontSize: '20px', padding: '2px', border: '1px solid #ccc', borderRadius: '4px', background: 'white', width: '180px', color: 'black' }"
 			@keydown.enter.prevent="confirmTextInput" @blur="confirmTextInput" placeholder="Enter text..." />
+		<code>{{ pbp_positions.height_top }}</code>
 		<code>{{ overlays_intern }}</code>
 	</div>
 </template>
@@ -119,6 +146,11 @@ export default {
       draggingHandle: null,
       hitTolerance: 12,
       imageObj: null,
+	  pbp_positions: {
+		y_top: 20,
+		height_top: 360,
+		y_bottom: 150,
+	  },
       pip_position: {
         x: 50,
         y: 50,
@@ -128,6 +160,9 @@ export default {
       // pip dragging state
       pipDragging: null, // 'tl' | 'br' | null
       _pipDragStart: null,
+      // pbp dragging state
+      pbpDragging: null, // 'top' | 'bottom' | null
+      _pbpDragStart: null,
     };
   },
   computed: {
@@ -150,6 +185,27 @@ export default {
       let snapX = Math.round(x / this.grid_size) * this.grid_size;
       let snapY = Math.round(y / this.grid_size) * this.grid_size;
       return [snapX, snapY];
+    },
+    // factory for dragBoundFunc to lock horizontal movement and clamp vertical within stage
+    makePbpDragBound(fixedX) {
+      return (pos) => {
+        const y = Math.max(0, Math.min(this.configKonva.height, pos.y));
+        return { x: fixedX, y };
+      };
+    },
+    handlePbpDragMove(e) {
+      const node = e.target;
+      let y = node.y();
+      if (this.snapToGrid) {
+        const [, sy] = this.snap_coordinates(0, y);
+        y = sy;
+        node.y(y);
+      }
+      this.pbp_positions.height_top = Math.max(0, Math.min(this.configKonva.height, Math.round(y)));
+    },
+    handlePbpDragEnd(e) {
+      // ensure final snap and value
+      this.handlePbpDragMove(e);
     },
     getRelativePointerPos(e) {
       const stage = e.target.getStage();
@@ -208,8 +264,30 @@ export default {
       e.cancelBubble = true;
     },
     handleMouseDown(e) {
+	  // disable drawing in pip mode
 	  if (this.konva_task === 'pip') {
-		return;
+		this.mode = null;
+	  }
+	  // pbp: start vertical pan when clicking inside top or bottom displayed panes
+	  if (this.konva_task === 'pbp') {
+		const pos = this.getRelativePointerPos(e);
+		const [mx, my] = this.snapToGrid ? this.snap_coordinates(pos[0], pos[1]) : [pos[0], pos[1]];
+		// clicked inside top pane area -> pan top source y
+		if (my >= 0 && my <= this.pbp_positions.height_top) {
+		  this.pbpDragging = 'top';
+		  this._pbpDragStart = { mouse: [mx, my], y_top: this.pbp_positions.y_top };
+		  e.cancelBubble = true;
+		  return;
+		}
+		// clicked inside bottom pane area -> pan bottom source y
+		if (my > this.pbp_positions.height_top && my <= this.configKonva.height) {
+		  this.pbpDragging = 'bottom';
+		  this._pbpDragStart = { mouse: [mx, my], y_bottom: this.pbp_positions.y_bottom };
+		  e.cancelBubble = true;
+		  return;
+		}
+		// otherwise disable drawing interactions
+		this.mode = null;
 	  }
       if (this.mode === 'move') return;
       if (this.mode === 'delete') {
@@ -315,17 +393,15 @@ export default {
         // preserve aspect ratio from drag start
         const aspect = start.aspect || (start.right - start.left) / Math.max(1, (start.bottom - start.top));
         if (this.pipDragging === 'tl') {
-          // dragging top-left: compute width from right and mouse.x, then derive height from aspect
-          // move the inner image: use mouse delta from drag start, preserve original size
+          // dragging top-left: move the inner image by mouse delta, preserve original size
           const [startMouseX, startMouseY] = start.mouse;
           const dx = mx - startMouseX;
           const dy = my - startMouseY;
           this.pip_position.x = Math.round(start.left + dx);
           this.pip_position.y = Math.round(start.top + dy);
-          // preserve original dimensions
           this.pip_position.width = Math.round(start.right - start.left);
           this.pip_position.height = Math.round(start.bottom - start.top);
-         } else if (this.pipDragging === 'br') {
+        } else if (this.pipDragging === 'br') {
           // dragging bottom-right: compute width from mouse.x and left, derive height from aspect
           let newRight = mx;
           let width = Math.max(minSize, newRight - start.left);
@@ -334,6 +410,30 @@ export default {
           this.pip_position.y = Math.round(start.top);
           this.pip_position.width = Math.round(width);
           this.pip_position.height = Math.round(height);
+        }
+        return;
+      }
+
+      // pbp panning: update source offsets when dragging inside top/bottom panes
+      if (this.konva_task === 'pbp' && this.pbpDragging) {
+        const pos = this.getRelativePointerPos(e);
+        const [mx, my] = this.snapToGrid ? this.snap_coordinates(pos[0], pos[1]) : [pos[0], pos[1]];
+        const start = this._pbpDragStart;
+        if (!start) return;
+        const dy = my - start.mouse[1];
+        if (this.pbpDragging === 'top') {
+          let newYTop = start.y_top + dy;
+          const imgH = this.imageObj?.height || this.configKonva.height;
+          const maxTop = Math.max(0, imgH - this.pbp_positions.height_top);
+          newYTop = Math.max(0, Math.min(maxTop, newYTop));
+          this.pbp_positions.y_top = Math.round(newYTop);
+        } else if (this.pbpDragging === 'bottom') {
+          let newYBottom = start.y_bottom + dy;
+          const imgH = this.imageObj?.height || this.configKonva.height;
+          const bottomDisplayH = this.configKonva.height - this.pbp_positions.height_top;
+          const maxBottom = Math.max(0, imgH - bottomDisplayH);
+          newYBottom = Math.max(0, Math.min(maxBottom, newYBottom));
+          this.pbp_positions.y_bottom = Math.round(newYBottom);
         }
         return;
       }
@@ -378,6 +478,11 @@ export default {
       if (this.pipDragging) {
         this.pipDragging = null;
         this._pipDragStart = null;
+      }
+      // clear pbp dragging state
+      if (this.pbpDragging) {
+        this.pbpDragging = null;
+        this._pbpDragStart = null;
       }
        this.isDrawing = false;
        this.currentLine = null;

@@ -49,6 +49,16 @@
             </div>
           </router-link>
         </li>
+        <li>
+          <router-link class="group router-link" to="/config/cam_pbp">
+            <div class="router-button">
+              <HIcon name="PencilSquareIcon" />
+              <div class="p-div">
+                <p class="router-p"><span>EditCamPBP</span></p>
+              </div>
+            </div>
+          </router-link>
+        </li>
       </ul>
       <div class="grow"></div>
       <a href="/login" class="ml-2">Logout</a>
