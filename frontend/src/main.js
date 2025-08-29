@@ -9,6 +9,7 @@ import('@/fonts.css')
 
 // import vue components and configure router
 import EditCamOverlay from "@/components/EditCamOverlay.vue"
+import EditCamPIP from "@/components/EditCamPIP.vue"
 import PageNotFound from "@/components/PageNotFound.vue"
 
 const pinia = createPinia()
@@ -20,6 +21,11 @@ const router = createRouter({
 			path: '/',
 			component: EditCamOverlay,
 			name: "EditCamOverlay",
+		},
+		{
+			path: '/config/cam_pip',
+			component: EditCamPIP,
+			name: "EditCamPIP",
 		},
 		{
 			path: '/:pathMatch(.*)*',
