@@ -9,9 +9,9 @@ export default defineConfig({
     sourcemap: true,
     rollupOptions: {
       input: {
-        design: resolve(__dirname, 'design.html'),
+        //design: resolve(__dirname, 'design.html'),
         main: resolve(__dirname, 'index.html'),
-        login: resolve(__dirname, 'login.html'),
+        //login: resolve(__dirname, 'login.html'),
       },
       output: {
         manualChunks: {

@@ -19,6 +19,8 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from faststream.asgi import make_asyncapi_asgi
 from faststream.nats.fastapi import Logger, NatsBroker, NatsRouter
+from starlette.responses import FileResponse, HTMLResponse
+from faststream.asyncapi import get_asyncapi_html, get_app_schema
 
 import uvicorn
 
@@ -32,7 +34,7 @@ NATS_URL = "nats://127.0.0.1:4222"
 
 
 broker = NatsBroker(NATS_URL)
-router = NatsRouter(NATS_URL, include_in_schema=True, middlewares=[ExceptionMiddleware])
+router = NatsRouter(NATS_URL, schema_url="/asyncapi", include_in_schema=True, middlewares=[ExceptionMiddleware])
 router.include_router(auth_router)
 router.include_router(cam_overlays_router)
 router.include_router(cam_streaming_router)
@@ -70,7 +72,17 @@ async def test_send(*args):
 	await broker.publish("Hi!", "public")
 
 
-app.mount("/asyncapi", make_asyncapi_asgi(router))
+@app.get("/config/{page}")
+async def read_index():
+    return FileResponse("../frontend/dist/index.html")
+
+
+@app.get("/asyncapi")
+async def get_asyncapi():
+	return HTMLResponse(get_asyncapi_html(get_app_schema(router)))
+
+
+#app.mount("/asyncapi", make_asyncapi_asgi(router))
 app.mount("/", StaticFiles(directory="../frontend/dist/", html=True), name="static")
 
 

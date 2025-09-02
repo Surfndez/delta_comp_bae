@@ -6,16 +6,17 @@
         <stop offset="100%" stop-color="#28cbea" />
       </linearGradient>
     </svg>
-    <img class="w-[160px] h-8 float-left mt-0" style="object-fit: contain;" src="/EdgeControl-White_flat.png" />
+    <!--img class="w-[160px] h-8 float-left mt-0" style="object-fit: contain;" src="/EdgeControl-White_flat.png" /-->
+    <p class="w-[160px] h-8 float-left mt-0 text-2xl text-center text-white font-bold" style="object-fit: contain;">BAE</p>
     <template v-if="$route.path in link_names">
       <p class="font-bold float-left text-2xl ml-4">
-        <span class="text-gray-200">Settings / {{ link_names[$route.path].slice(0, -1).join(" / ") }} / </span>
+        <span class="text-gray-200">{{ link_names[$route.path].slice(0, -1).join(" / ") }} / </span>
         <span class="text-gray-50">{{ link_names[$route.path].slice(-1)[0] }}</span>
       </p>
     </template>
     <template v-else-if="Object.keys($route.params).length && Object.keys($route.params)[0] != 'pathMatch'">
       <p class="font-bold float-left text-2xl ml-4">
-        <span class="text-gray-200">Settings / {{ $route.name }} / </span>
+        <span class="text-gray-200">{{ $route.name }} / </span>
         <span class="text-gray-50">{{ Object.values($route.params)[0] }}</span>
       </p>
     </template>
@@ -23,18 +24,20 @@
       <p class="font-bold float-left text-2xl ml-4">
         <span class="text-gray-200">Settings / </span><span class="text-gray-50">{{ $route.name }}</span></p>
     </template>
-    <img class="float-right h-8" src="/pcb-arts_white.svg" />
+    <!--img class="float-right h-8" src="/pcb-arts_white.svg" /-->
+    <p class="h-8 float-right mt-0 text-2xl text-center text-white font-bold" style="object-fit: contain;">RS Periscope 2.0</p>
   </header>
   <div class="content">
     <nav>
       <hr>
+      <p class="text-white text-l font-semibold mt-2 mb-1 ml-2">Camera Settings</p>
       <ul>
         <li>
           <router-link class="group router-link" to="/">
             <div class="router-button">
-              <HIcon name="PencilSquareIcon" />
+              <HIcon name="PhotoIcon" />
               <div class="p-div">
-                <p class="router-p"><span>Settings</span></p>
+                <p class="router-p"><span>Overlays</span></p>
               </div>
             </div>
           </router-link>
@@ -42,9 +45,9 @@
         <li>
           <router-link class="group router-link" to="/config/cam_pip">
             <div class="router-button">
-              <HIcon name="PencilSquareIcon" />
+              <HIcon name="ArrowsPointingOutIcon" />
               <div class="p-div">
-                <p class="router-p"><span>EditCamPIP</span></p>
+                <p class="router-p"><span>PIP</span></p>
               </div>
             </div>
           </router-link>
@@ -52,16 +55,15 @@
         <li>
           <router-link class="group router-link" to="/config/cam_pbp">
             <div class="router-button">
-              <HIcon name="PencilSquareIcon" />
+              <HIcon name="CodeBracketSquareIcon" class="rotate-90"/>
               <div class="p-div">
-                <p class="router-p"><span>EditCamPBP</span></p>
+                <p class="router-p"><span>PBP</span></p>
               </div>
             </div>
           </router-link>
         </li>
       </ul>
       <div class="grow"></div>
-      <a href="/login" class="ml-2">Logout</a>
     </nav>
     <main>
       <router-view />
@@ -81,17 +83,9 @@
     data() {
       return {
         link_names: {
-          "/apps/code_server": ["Apps", "Code Server"],
-          "/apps/delay_dummy": ["Apps", "Delay Dummy"],
-          "/apps/fpd_link_iii": ["Apps", "FPD-Link III"],
-          "/apps/l4t_ml": ["Apps", "NVIDIA L4T ML Tools"],
-          "/apps/nvidia_jetpack": ["Apps", "NVIDIA Jetpack"],
-          "/apps/wago_modbus": ["Apps", "WAGO Modbus"],
-          "/apps/allied_vision": ["Apps", "Allied Vision"],
-          "/apps/python_tools": ["Apps", "Python Tools"],
-          "/apps/basler": ["Apps", "Basler"],
-          "/apps/gmsl2": ["Apps", "GMSL2"],
-          "/apps/vision_components": ["Apps", "Vision Components"],
+          "/": ["Settings", "Camera Overlays"],
+          "/config/cam_pbp": ["Settings", "Camera Settings PBP"],
+          "/config/cam_pip": ["Settings", "Camera Settings PIP"],
         }
       }
     }
@@ -161,8 +155,12 @@
     @apply text-gray-50;
   }
 
-  .router-button svg {
+  /*.router-button svg {
     @apply mr-2;
+  }*/
+
+  .router-button div {
+    @apply ml-2;
   }
 
   /* style element placement in menu */
@@ -179,7 +177,7 @@
   /* end menu style */
 
   svg {
-    @apply h-[40px] my-[5px];
+    @apply h-[30px] min-w-[30px];
     max-width: 90px;
   }
 
