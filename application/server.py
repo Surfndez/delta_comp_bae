@@ -24,8 +24,8 @@ from faststream.asyncapi import get_asyncapi_html, get_app_schema
 
 import uvicorn
 
-from api.auth import router as auth_router
-from api.cam_overlays import router as cam_overlays_router
+#from api.auth import router as auth_router
+from api.cam_settings import router as cam_settings_router
 from api.cam_streaming import router as cam_streaming_router
 from api.helpers import ExceptionMiddleware
 
@@ -35,8 +35,8 @@ NATS_URL = "nats://127.0.0.1:4222"
 
 broker = NatsBroker(NATS_URL)
 router = NatsRouter(NATS_URL, schema_url="/asyncapi", include_in_schema=True, middlewares=[ExceptionMiddleware])
-router.include_router(auth_router)
-router.include_router(cam_overlays_router)
+#router.include_router(auth_router)
+router.include_router(cam_settings_router)
 router.include_router(cam_streaming_router)
 
 

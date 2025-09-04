@@ -152,10 +152,10 @@
           y_bottom: 150,
         },
         pip_position: {
-          x: 50,
-          y: 50,
-          width: 320,
-          height: 180
+          x: 10,
+          y: 10,
+          width: 160,
+          height: 90
         },
         // pip dragging state
         pipDragging: null, // 'tl' | 'br' | null

@@ -43,6 +43,7 @@ const router = createRouter({
 
 
 
+/*
 import { wsconnect } from "@nats-io/nats-core";
 
 const conn = wsconnect({
@@ -100,6 +101,7 @@ const conn = wsconnect({
 	console.error("Error connecting to NATS server:", err)
 })
 console.log("Socket initialized")
+*/
 
 
 // MARK: assemble vue app
