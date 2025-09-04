@@ -13,6 +13,26 @@
         </div>
     <KonvaEdit konva_task="pbp" ref="konva_edit" />
 
+    <Dialog :open="error_message!=''" class="relative z-50">
+      <div class="fixed inset-0 flex w-screen items-center justify-center p-4 bg-black/50">
+        <DialogPanel class="w-full max-w-md rounded-xl bg-gray-800 p-4">
+          <DialogTitle>Upload Error</DialogTitle>
+          <DialogDescription>
+            There was an error during uploading the PBP settings:
+          </DialogDescription>
+
+          <p class="text-red-200 mt-2">
+            {{ error_message }}
+          </p>
+          <p v-if="error_message.includes('Validation error')" class="mt-2">
+            The content of the uploaded file does not match the expected format. Maybe you picked the wrong file?
+          </p>
+
+          <button class="mt-4" @click="() => {error_message=''}">Close</button>
+        </DialogPanel>
+      </div>
+    </Dialog>
+
 
 
   </div>
@@ -22,13 +42,30 @@
   import { ref, reactive, computed, onMounted } from 'vue';
   import HIcon from '@/components/HIcon.vue';
   import strasseImg from '@/assets/strasse_720p.jpeg';
-  import { Switch } from '@headlessui/vue';
+  import {
+    Dialog,
+    DialogPanel,
+    DialogTitle,
+    DialogDescription,
+    Switch,
+  } from '@headlessui/vue';
   import KonvaEdit from '@/components/KonvaEdit.vue';
 
   import getCONN from '@/nats_connection.js';
 
   export default {
-    components: { KonvaEdit },
+    components: {
+      KonvaEdit,
+      Dialog,
+      DialogPanel,
+      DialogTitle,
+      DialogDescription,
+    },
+    data() {
+      return {
+        error_message: "",
+      }
+    },
     async mounted () {
       await this.loadPBPSettings();
     },
@@ -84,7 +121,8 @@
             conn.request("cam_settings.validate_pbp_settings", contents, { timeout: 1000 }).then((response) => {
               let erg = JSON.parse(response.string())
               if (erg.success == false) {
-                console.log("Error in PBP settings: " + erg.message)
+                //console.log("Error in PBP settings: " + erg.message)
+                this.error_message = erg.message;
                 return;
               }
               this.$refs.konva_edit.pbp_positions = json;
