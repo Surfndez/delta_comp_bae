@@ -7,6 +7,7 @@ import logging
 
 from faststream import BaseMiddleware
 from pydantic import BaseModel
+from typing import Optional
 
 logger = logging.getLogger(__name__)
 
@@ -15,6 +16,7 @@ class SuccessResponse(BaseModel):
 	"""Response model for operations with returning just success indicator"""
 
 	success: bool = True
+	massage: Optional[str] = "Error message."
 
 
 class ExceptionMiddleware(BaseMiddleware):
@@ -31,5 +33,5 @@ class ExceptionMiddleware(BaseMiddleware):
 		except Exception as e:
 			logger.error(f"Error in middleware: {type(e)} - {e}")
 			if "ValidationError" in str(type(e)):
-				return {"error": True, "message": "Validation error occurred."}
-			return {"error": True, "message": "An unexpected error occurred."}
+				return {"success": False, "message": "Validation error occurred."}
+			return {"success": False, "message": "An unexpected error occurred."}

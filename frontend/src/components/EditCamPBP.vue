@@ -4,8 +4,16 @@
       <HIcon name="PencilSquareIcon" class="h-8 text-white" />
       <h1 class="mt-0 ml-2">Edit Cam PBP</h1>
     </div>
-    <p class="mt-2">Here you can edit the overlay for each camera.</p>
-    <KonvaEdit konva_task="pbp" />
+    <p class="mt-2">Here you can edit the PBP (picture by picture) settings.</p>
+        <div class="mb-2">
+          <button @click="loadPBPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Load from device</button>
+          <button @click="savePBPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Save to device</button>
+          <button @click="downloadPBPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Download to Laptop</button>
+          <button @click="uploadPBPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Upload from Laptop</button>
+        </div>
+    <KonvaEdit konva_task="pbp" ref="konva_edit" />
+
+
 
   </div>
 </template>
@@ -21,21 +29,76 @@
 
   export default {
     components: { KonvaEdit },
-    /*setup() {
-      onMounted(async () => {
+    async mounted () {
+      await this.loadPBPSettings();
+    },
+    methods: {
+      async loadPBPSettings() {
         const conn = await getCONN();
-        console.log("NATS connection in EditCamPBP:", conn);
-        conn.request("cam_settings.get_cam_pip_settings", "", { timeout: 1000 }).then((response) => {
-          console.log("Got cam PBP settings:", response)
+        conn.request("cam_settings.get_cam_pbp_settings", "", { timeout: 1000 }).then((response) => {
           response = response.string()
-          console.log("PBP response:", response)
+          console.log("Got cam PBP settings:", response)
+          response = JSON.parse(response)
+          this.$refs.konva_edit.pbp_positions = response
         }).catch((err) => {
           console.error("PBP error:", err)
         })
-        //console.log(conn.status())
         return;
-      })
-    }*/
+      },
+      async savePBPSettings() {
+        const conn = await getCONN();
+        let settings = this.$refs.konva_edit.pbp_positions;
+        settings = JSON.stringify(settings);
+        conn.request("cam_settings.set_cam_pbp_settings", settings, { timeout: 1000 }).then((response) => {
+          console.log("Saved PBP settings:", response.string())
+        }).catch((err) => {
+          console.error("PBP error:", err)
+        })
+        return;
+      },
+      downloadPBPSettings() {
+        let dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(this.$refs.konva_edit.pbp_positions));
+        let dlAnchorElem = document.createElement('a');
+        dlAnchorElem.setAttribute("href", dataStr);
+        dlAnchorElem.setAttribute("download", "cam_pbp_settings.json");
+        dlAnchorElem.click();
+      },
+      uploadPBPSettings() {
+        let fileInput = document.createElement('input');
+        fileInput.type = 'file';
+        fileInput.accept = '.json,application/json';
+        fileInput.onchange = this.uploadPBPSettingsFile;
+        fileInput.click();
+      },
+      async uploadPBPSettingsFile(event) {
+        let file = event.target.files[0];
+        if (!file) {
+          return;
+        }
+        let reader = new FileReader();
+        reader.onload = async (e) => {
+          let contents = e.target.result;
+          try {
+            let json = JSON.parse(contents);
+            const conn = await getCONN();
+            conn.request("cam_settings.validate_pbp_settings", contents, { timeout: 1000 }).then((response) => {
+              let erg = JSON.parse(response.string())
+              if (erg.success == false) {
+                console.log("Error in PBP settings: " + erg.message)
+                return;
+              }
+              this.$refs.konva_edit.pbp_positions = json;
+              console.log("Loaded PBP settings:", json)
+            }).catch((err) => {
+              console.error("PBP import error:", err)
+            })
+          } catch (err) {
+            console.error("Error parsing JSON:", err);
+          }
+        };
+        reader.readAsText(file);
+      }
+    }
   }
 
 </script>

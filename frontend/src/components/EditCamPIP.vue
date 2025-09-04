@@ -9,7 +9,6 @@
           <button @click="loadPIPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Load from device</button>
           <button @click="savePIPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Save to device</button>
           <button @click="downloadPIPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Download to Laptop</button>
-          <!--input type="file" @change="uploadPIPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"/-->
           <button @click="uploadPIPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Upload from Laptop</button>
         </div>
         <KonvaEdit konva_task="pip" ref="konva_edit"/>
@@ -69,17 +68,29 @@
         fileInput.onchange = this.uploadPIPSettingsFile;
         fileInput.click();
       },
-      uploadPIPSettingsFile(event) {
+      async uploadPIPSettingsFile(event) {
         let file = event.target.files[0];
         if (!file) {
           return;
         }
         let reader = new FileReader();
-        reader.onload = (e) => {
+        reader.onload = async (e) => {
           let contents = e.target.result;
           try {
             let json = JSON.parse(contents);
-            this.$refs.konva_edit.pip_position = json;
+            const conn = await getCONN();
+            conn.request("cam_settings.validate_pip_settings", contents, { timeout: 1000 }).then((response) => {
+              let erg = JSON.parse(response.string())
+              if (erg.success == false) {
+                console.log("Error in PIP settings: " + erg.message)
+                return;
+              }
+              this.$refs.konva_edit.pip_position = json;
+            }).catch((err) => {
+              console.error("PIP validation request error:", err)
+            })
+            /*let json = JSON.parse(contents);
+            this.$refs.konva_edit.pip_position = json;*/
           } catch (err) {
             console.error("Error parsing JSON:", err);
           }

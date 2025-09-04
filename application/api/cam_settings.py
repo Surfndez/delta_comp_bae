@@ -15,6 +15,11 @@ logger = logging.getLogger(__name__)
 router = NatsRouter(include_in_schema=True, name="Cam Settings", middlewares=[ExceptionMiddleware])
 
 
+# defailt cam settings as starting values:
+pip_settings = {"x": 50, "y": 50, "width": 320, "height": 180}
+pbp_settings = {"y_top": 50, "height_top": 320, "y_bottom": 25}
+
+
 class CamId(BaseModel):
 	"""Model for accessing cam by its id."""
 	cam_id: str = Field(examples=["cam_1"])
@@ -28,6 +33,13 @@ class CamOverlay(BaseModel):
 class SetCamOverlay(CamId, CamOverlay):
 	"""Model for setting cam overlay data."""
 	pass
+
+
+class CamPBPSettings(BaseModel):
+	"""Model for describing cam PBP settings."""
+	y_top: int = Field(examples=[50])
+	height_top: int = Field(examples=[320])
+	y_bottom: int = Field(examples=[25])
 
 
 class CamPIPSettings(BaseModel):
@@ -68,9 +80,6 @@ async def get_cam_overlay(message: CamId, logger: Logger) -> CamOverlay:
 	return {"overlay": "<JSON Encoded Overlay Data>"}
 
 
-pip_settings = {"x": 50, "y": 50, "width": 320, "height": 180}
-
-
 @router.subscriber("cam_settings.set_cam_pip_settings")
 @router.publisher(
 	"success_response",
@@ -102,3 +111,64 @@ async def get_cam_pip_settings(logger: Logger) -> CamPIPSettings:
 	global pip_settings
 	logger.info(f"Getting PIP settings")
 	return pip_settings
+
+
+@router.subscriber("cam_settings.set_cam_pbp_settings")
+@router.publisher(
+	"success_response",
+	schema=SuccessResponse,
+)
+async def set_cam_pbp_settings(message: CamPBPSettings, logger: Logger) -> SuccessResponse:
+	"""
+	Receive cam PBP settings and respond with a success or error message.
+
+	return-schema: SuccessResponse
+	"""
+	global pbp_settings
+	logger.info(f"Saving PBP settings")
+	pbp_settings = message.model_dump()
+	return {"success": True}
+
+
+@router.subscriber("cam_settings.get_cam_pbp_settings")
+@router.publisher(
+	"cam_pbp_settings",
+	schema=CamPBPSettings,
+)
+async def get_cam_pbp_settings(logger: Logger) -> CamPBPSettings:
+	"""
+	Receive cam id and respond with the current PBP settings.
+
+	return-schema: CamPBPSettings
+	"""
+	global pbp_settings
+	logger.info(f"Getting PBP settings")
+	return pbp_settings
+
+
+@router.subscriber("cam_settings.validate_pip_settings")
+@router.publisher(
+	"validation_response",
+	schema=SuccessResponse,
+)
+async def validate_pip_settings(message: CamPIPSettings, logger: Logger) -> SuccessResponse:
+	"""
+	Validate the provided PIP settings.
+
+	return-schema: SuccessResponse
+	"""
+	return {"success": True}
+
+
+@router.subscriber("cam_settings.validate_pbp_settings")
+@router.publisher(
+	"validation_response",
+	schema=SuccessResponse,
+)
+async def validate_pbp_settings(message: CamPBPSettings, logger: Logger) -> SuccessResponse:
+	"""
+	Validate the provided PBP settings.
+
+	return-schema: SuccessResponse
+	"""
+	return {"success": True}
