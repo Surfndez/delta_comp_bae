@@ -8,24 +8,24 @@
         <div class="mb-2">
           <button @click="loadPBPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Load from device</button>
           <button @click="savePBPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Save to device</button>
-          <button @click="downloadPBPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Download to Laptop</button>
-          <button @click="uploadPBPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Upload from Laptop</button>
+          <button @click="exportPBPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Export to Laptop</button>
+          <button @click="importPBPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Import from Laptop</button>
         </div>
     <KonvaEdit konva_task="pbp" ref="konva_edit" />
 
     <Dialog :open="error_message!=''" class="relative z-50">
       <div class="fixed inset-0 flex w-screen items-center justify-center p-4 bg-black/50">
         <DialogPanel class="w-full max-w-md rounded-xl bg-gray-800 p-4">
-          <DialogTitle>Upload Error</DialogTitle>
+          <DialogTitle>Import Error</DialogTitle>
           <DialogDescription>
-            There was an error during uploading the PBP settings:
+            There was an error during importing the PBP settings:
           </DialogDescription>
 
           <p class="text-red-200 mt-2">
             {{ error_message }}
           </p>
           <p v-if="error_message.includes('Validation error')" class="mt-2">
-            The content of the uploaded file does not match the expected format. Maybe you picked the wrong file?
+            The content of the imported file does not match the expected format. Maybe you picked the wrong file?
           </p>
 
           <button class="mt-4" @click="() => {error_message=''}">Close</button>
@@ -93,21 +93,21 @@
         })
         return;
       },
-      downloadPBPSettings() {
+      exportPBPSettings() {
         let dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(this.$refs.konva_edit.pbp_positions));
         let dlAnchorElem = document.createElement('a');
         dlAnchorElem.setAttribute("href", dataStr);
         dlAnchorElem.setAttribute("download", "cam_pbp_settings.json");
         dlAnchorElem.click();
       },
-      uploadPBPSettings() {
+      importPBPSettings() {
         let fileInput = document.createElement('input');
         fileInput.type = 'file';
         fileInput.accept = '.json,application/json';
-        fileInput.onchange = this.uploadPBPSettingsFile;
+        fileInput.onchange = this.importPBPSettingsFile;
         fileInput.click();
       },
-      async uploadPBPSettingsFile(event) {
+      async importPBPSettingsFile(event) {
         let file = event.target.files[0];
         if (!file) {
           return;

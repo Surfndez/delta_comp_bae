@@ -10,26 +10,26 @@
         from device</button>
       <button @click="savePIPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Save
         to device</button>
-      <button @click="downloadPIPSettings"
-        class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Download to Laptop</button>
-      <button @click="uploadPIPSettings"
-        class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Upload from Laptop</button>
+      <button @click="exportPIPSettings"
+        class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Export to Laptop</button>
+      <button @click="importPIPSettings"
+        class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Import from Laptop</button>
     </div>
     <KonvaEdit konva_task="pip" ref="konva_edit" />
 
     <Dialog :open="error_message!=''" class="relative z-50">
       <div class="fixed inset-0 flex w-screen items-center justify-center p-4 bg-black/50">
         <DialogPanel class="w-full max-w-md rounded-xl bg-gray-800 p-4">
-          <DialogTitle>Upload Error</DialogTitle>
+          <DialogTitle>Import Error</DialogTitle>
           <DialogDescription>
-            There was an error during uploading the PIP settings:
+            There was an error during importing the PIP settings:
           </DialogDescription>
 
           <p class="text-red-200 mt-2">
             {{ error_message }}
           </p>
           <p v-if="error_message.includes('Validation error')" class="mt-2">
-            The content of the uploaded file does not match the expected format. Maybe you picked the wrong file?
+            The content of the imported file does not match the expected format. Maybe you picked the wrong file?
           </p>
 
           <button class="mt-4" @click="() => {error_message=''}">Close</button>
@@ -94,21 +94,21 @@
         })
         return;
       },
-      downloadPIPSettings() {
+      exportPIPSettings() {
         let dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(this.$refs.konva_edit.pip_position));
         let dlAnchorElem = document.createElement('a');
         dlAnchorElem.setAttribute("href", dataStr);
         dlAnchorElem.setAttribute("download", "cam_pip_settings.json");
         dlAnchorElem.click();
       },
-      uploadPIPSettings() {
+      importPIPSettings() {
         let fileInput = document.createElement('input');
         fileInput.type = 'file';
         fileInput.accept = '.json,application/json';
-        fileInput.onchange = this.uploadPIPSettingsFile;
+        fileInput.onchange = this.importPIPSettingsFile;
         fileInput.click();
       },
-      async uploadPIPSettingsFile(event) {
+      async importPIPSettingsFile(event) {
         let file = event.target.files[0];
         if (!file) {
           return;
