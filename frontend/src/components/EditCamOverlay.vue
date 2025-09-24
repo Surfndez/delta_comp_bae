@@ -69,10 +69,37 @@
 		data() {
 			return {
 				error_message: "",
+				cam_stream_subscription: null,
 			}
 		},
 		async mounted() {
 			await this.loadOverlaySettings();
+			const conn = await getCONN();
+			// Subscribe to cam stream
+			this.cam_stream_subscription = conn.subscribe("cam_streaming.stream_frame.0", {
+				callback: (err, msg) => {
+					if (err) {
+						console.error("Error receiving message:", err)
+						return
+					}
+					//console.log("Received cam message:", msg)
+					let data = msg.string()
+					data = JSON.parse(data)
+					//console.log("Decoded cam data:", data)
+					let frame = "data:image/jpeg;base64," + data["frame"]
+					if (!this.$refs.konva_edit) {
+						return
+					}
+					this.$refs.konva_edit.imageObj.src = frame
+					//console.log(window.imageObj)
+				},
+			})
+		},
+		deforeUnmount() {
+			if (this.cam_stream_subscription) {
+				this.cam_stream_subscription.unsubscribe()
+				this.cam_stream_subscription = null
+			}
 		},
 		methods: {
 			async loadOverlaySettings() {
@@ -86,13 +113,14 @@
 					console.error("Overlay error:", err)
 				})
 
-				let message = JSON.stringify({"stream": "cam1"});
+				let message = JSON.stringify({ "stream": "cam1" });
 				conn.request("cam_streaming.subscribe_cam_stream", message, { timeout: 1000 }).then((response) => {
 					response = response.string()
 					console.log("Got subscribe_cam_stream (raw):", response)
 				}).catch((err) => {
 					console.error("subscribe_cam_stream error:", err)
 				})
+
 				return;
 			},
 			async saveOverlaySettings() {

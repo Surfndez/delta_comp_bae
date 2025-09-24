@@ -1,157 +1,185 @@
 <template>
-  <div class="p-4">
-    <div class="flex">
-      <HIcon name="PencilSquareIcon" class="h-8 text-white" />
-      <h1 class="mt-0 ml-2">Edit Cam PIP</h1>
-    </div>
-    <p class="mt-2">Here you can edit the PIP (picture in picture) settings.</p>
-    <div class="mb-2">
-      <button @click="loadPIPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Load
-        from device</button>
-      <button @click="savePIPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Save
-        to device</button>
-      <button @click="exportPIPSettings"
-        class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Export to Laptop</button>
-      <button @click="importPIPSettings"
-        class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Import from Laptop</button>
-    </div>
-    <KonvaEdit konva_task="pip" ref="konva_edit" />
+	<div class="p-4">
+		<div class="flex">
+			<HIcon name="PencilSquareIcon" class="h-8 text-white" />
+			<h1 class="mt-0 ml-2">Edit Cam PIP</h1>
+		</div>
+		<p class="mt-2">Here you can edit the PIP (picture in picture) settings.</p>
+		<div class="mb-2">
+			<button @click="loadPIPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Load
+				from device</button>
+			<button @click="savePIPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Save
+				to device</button>
+			<button @click="exportPIPSettings"
+				class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Export to Laptop</button>
+			<button @click="importPIPSettings"
+				class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Import from Laptop</button>
+		</div>
+		<KonvaEdit konva_task="pip" ref="konva_edit" />
 
-    <Dialog :open="error_message!=''" class="relative z-50">
-      <div class="fixed inset-0 flex w-screen items-center justify-center p-4 bg-black/50">
-        <DialogPanel class="w-full max-w-md rounded-xl bg-gray-800 p-4">
-          <DialogTitle>Import Error</DialogTitle>
-          <DialogDescription>
-            There was an error during importing the PIP settings:
-          </DialogDescription>
+		<Dialog :open="error_message!=''" class="relative z-50">
+			<div class="fixed inset-0 flex w-screen items-center justify-center p-4 bg-black/50">
+				<DialogPanel class="w-full max-w-md rounded-xl bg-gray-800 p-4">
+					<DialogTitle>Import Error</DialogTitle>
+					<DialogDescription>
+						There was an error during importing the PIP settings:
+					</DialogDescription>
 
-          <p class="text-red-200 mt-2">
-            {{ error_message }}
-          </p>
-          <p v-if="error_message.includes('Validation error')" class="mt-2">
-            The content of the imported file does not match the expected format. Maybe you picked the wrong file?
-          </p>
+					<p class="text-red-200 mt-2">
+						{{ error_message }}
+					</p>
+					<p v-if="error_message.includes('Validation error')" class="mt-2">
+						The content of the imported file does not match the expected format. Maybe you picked the wrong file?
+					</p>
 
-          <button class="mt-4" @click="() => {error_message=''}">Close</button>
-        </DialogPanel>
-      </div>
-    </Dialog>
-  </div>
+					<button class="mt-4" @click="() => {error_message=''}">Close</button>
+				</DialogPanel>
+			</div>
+		</Dialog>
+	</div>
 </template>
 
 <script>
-  import { ref, reactive, computed, onMounted } from 'vue';
-  import HIcon from '@/components/HIcon.vue';
-  import strasseImg from '@/assets/strasse_720p.jpeg';
-  import {
-    Dialog,
-    DialogPanel,
-    DialogTitle,
-    DialogDescription,
-    Switch,
-  } from '@headlessui/vue';
-  import KonvaEdit from '@/components/KonvaEdit.vue';
+	import { ref, reactive, computed, onMounted } from 'vue';
+	import HIcon from '@/components/HIcon.vue';
+	import strasseImg from '@/assets/strasse_720p.jpeg';
+	import {
+		Dialog,
+		DialogPanel,
+		DialogTitle,
+		DialogDescription,
+		Switch,
+	} from '@headlessui/vue';
+	import KonvaEdit from '@/components/KonvaEdit.vue';
 
-  import getCONN from '@/nats_connection.js';
+	import getCONN from '@/nats_connection.js';
 
-  export default {
-    components: {
-      KonvaEdit,
-      Dialog,
-      DialogPanel,
-      DialogTitle,
-      DialogDescription,
-    },
-    data() {
-      return {
-        error_message: "",
-      }
-    },
-    async mounted () {
-      await this.loadPIPSettings();
-    },
-    methods: {
-      async loadPIPSettings() {
-        const conn = await getCONN();
-        conn.request("cam_settings.get_cam_pip_settings", "", { timeout: 1000 }).then((response) => {
-          response = response.string()
-          console.log("Got cam PIP settings:", response)
-          response = JSON.parse(response)
-          this.$refs.konva_edit.pip_position = response
-        }).catch((err) => {
-          console.error("PIP error:", err)
-        })
-        let message = JSON.stringify({"stream": "pip"});
-        conn.request("cam_streaming.subscribe_cam_stream", message, { timeout: 1000 }).then((response) => {
-          response = response.string()
-          console.log("Got subscribe_cam_stream (raw):", response)
-        }).catch((err) => {
-          console.error("subscribe_cam_stream error:", err)
-        })
-        return;
-      },
-      async savePIPSettings() {
-        const conn = await getCONN();
-        let settings = this.$refs.konva_edit.pip_position;
-        settings = JSON.stringify(settings);
-        conn.request("cam_settings.set_cam_pip_settings", settings, { timeout: 1000 }).then((response) => {
-          console.log("Saved PIP settings:", response.string())
-        }).catch((err) => {
-          console.error("PIP error:", err)
-        })
-        return;
-      },
-      exportPIPSettings() {
-        let dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(this.$refs.konva_edit.pip_position));
-        let dlAnchorElem = document.createElement('a');
-        dlAnchorElem.setAttribute("href", dataStr);
-        dlAnchorElem.setAttribute("download", "cam_pip_settings.json");
-        dlAnchorElem.click();
-      },
-      importPIPSettings() {
-        let fileInput = document.createElement('input');
-        fileInput.type = 'file';
-        fileInput.accept = '.json,application/json';
-        fileInput.onchange = this.importPIPSettingsFile;
-        fileInput.click();
-      },
-      async importPIPSettingsFile(event) {
-        let file = event.target.files[0];
-        if (!file) {
-          return;
-        }
-        let reader = new FileReader();
-        reader.onload = async (e) => {
-          let contents = e.target.result;
-          try {
-            let json = JSON.parse(contents);
-            const conn = await getCONN();
-            conn.request("cam_settings.validate_pip_settings", contents, { timeout: 1000 }).then((response) => {
-              let erg = JSON.parse(response.string())
-              if (erg.success == false) {
-                //console.log("Error in PIP settings: " + erg.message)
-                this.error_message = erg.message;
-                return;
-              }
-              this.$refs.konva_edit.pip_position = json;
-            }).catch((err) => {
-              console.error("PIP validation request error:", err)
-            })
-            /*let json = JSON.parse(contents);
-            this.$refs.konva_edit.pip_position = json;*/
-          } catch (err) {
-            console.error("Error parsing JSON:", err);
-          }
-        };
-        reader.readAsText(file);
-      }
-    }
-  }
+	export default {
+		components: {
+			KonvaEdit,
+			Dialog,
+			DialogPanel,
+			DialogTitle,
+			DialogDescription,
+		},
+		data() {
+			return {
+				error_message: "",
+				cam_stream_subscription: null,
+			}
+		},
+		async mounted() {
+			await this.loadPIPSettings();
+			const conn = await getCONN();
+			// Subscribe to cam stream
+			this.cam_stream_subscription = conn.subscribe("cam_streaming.stream_frame.0", {
+				callback: (err, msg) => {
+					if (err) {
+						console.error("Error receiving message:", err)
+						return
+					}
+					//console.log("Received cam message:", msg)
+					let data = msg.string()
+					data = JSON.parse(data)
+					//console.log("Decoded cam data:", data)
+					let frame = "data:image/jpeg;base64," + data["frame"]
+					if (!this.$refs.konva_edit) {
+						return
+					}
+					this.$refs.konva_edit.imageObj.src = frame
+					//console.log(window.imageObj)
+				},
+			})
+		},
+		deforeUnmount() {
+			if (this.cam_stream_subscription) {
+				this.cam_stream_subscription.unsubscribe()
+				this.cam_stream_subscription = null
+			}
+		},
+		methods: {
+			async loadPIPSettings() {
+				const conn = await getCONN();
+				conn.request("cam_settings.get_cam_pip_settings", "", { timeout: 1000 }).then((response) => {
+					response = response.string()
+					console.log("Got cam PIP settings:", response)
+					response = JSON.parse(response)
+					this.$refs.konva_edit.pip_position = response
+				}).catch((err) => {
+					console.error("PIP error:", err)
+				})
+				let message = JSON.stringify({"stream": "pip"});
+				conn.request("cam_streaming.subscribe_cam_stream", message, { timeout: 1000 }).then((response) => {
+					response = response.string()
+					console.log("Got subscribe_cam_stream (raw):", response)
+				}).catch((err) => {
+					console.error("subscribe_cam_stream error:", err)
+				})
+				// Subscribe to cam stream
+				return;
+			},
+			async savePIPSettings() {
+				const conn = await getCONN();
+				let settings = this.$refs.konva_edit.pip_position;
+				settings = JSON.stringify(settings);
+				conn.request("cam_settings.set_cam_pip_settings", settings, { timeout: 1000 }).then((response) => {
+					console.log("Saved PIP settings:", response.string())
+				}).catch((err) => {
+					console.error("PIP error:", err)
+				})
+				return;
+			},
+			exportPIPSettings() {
+				let dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(this.$refs.konva_edit.pip_position));
+				let dlAnchorElem = document.createElement('a');
+				dlAnchorElem.setAttribute("href", dataStr);
+				dlAnchorElem.setAttribute("download", "cam_pip_settings.json");
+				dlAnchorElem.click();
+			},
+			importPIPSettings() {
+				let fileInput = document.createElement('input');
+				fileInput.type = 'file';
+				fileInput.accept = '.json,application/json';
+				fileInput.onchange = this.importPIPSettingsFile;
+				fileInput.click();
+			},
+			async importPIPSettingsFile(event) {
+				let file = event.target.files[0];
+				if (!file) {
+					return;
+				}
+				let reader = new FileReader();
+				reader.onload = async (e) => {
+					let contents = e.target.result;
+					try {
+						let json = JSON.parse(contents);
+						const conn = await getCONN();
+						conn.request("cam_settings.validate_pip_settings", contents, { timeout: 1000 }).then((response) => {
+							let erg = JSON.parse(response.string())
+							if (erg.success == false) {
+								//console.log("Error in PIP settings: " + erg.message)
+								this.error_message = erg.message;
+								return;
+							}
+							this.$refs.konva_edit.pip_position = json;
+						}).catch((err) => {
+							console.error("PIP validation request error:", err)
+						})
+						/*let json = JSON.parse(contents);
+						this.$refs.konva_edit.pip_position = json;*/
+					} catch (err) {
+						console.error("Error parsing JSON:", err);
+					}
+				};
+				reader.readAsText(file);
+			}
+		}
+	}
 
 </script>
 
 <style scoped>
-    h1 {
-        @apply text-white;
-    }
+		h1 {
+				@apply text-white;
+		}
 </style>

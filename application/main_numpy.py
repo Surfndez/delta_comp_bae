@@ -185,9 +185,12 @@ async def async_send_frames(frames_queue):
 				start = time.time()
 
 				frame = cp.asnumpy(frame)
+				#cv2.imshow("Camera", frame)
+				#if cv2.waitKey(1) & 0xFF == ord("q"):
+				#	break
 			#	encoded = frame
 			#	print(encoded.shape, encoded.nbytes, type(encoded))
-				encoded = nj.encode(frame, 30)
+				encoded = nj.encode(frame, 80)
 
 			#	nvcomp_frame = nvcomp.as_array(frame)
 			#	encoded = nvcomp_codec.encode(nvcomp_frame)
@@ -204,10 +207,10 @@ async def async_send_frames(frames_queue):
 				#print(type(stored_frame), len(stored_frame))
 				start = time.time()
 				subject = f"cam_streaming.stream_frame.{cam_id}"
-				#message = json.dumps({"cam_id": cam_id, "frame": stored_frame})
-				length += len(stored_frame)  # message)
+				message = json.dumps({"cam_id": cam_id, "frame": stored_frame})
+				length += len(message)
 				#message = json.dumps({"cam_id": cam_id, "frame": "dummy_frame"})
-				#await broker.publish(message, subject=subject)
+				await broker.publish(message, subject=subject)
 				sending += time.time() - start
 				#asyncio.run(stream_cam_frame(f"cam0", stored_frame))
 
@@ -315,18 +318,18 @@ def main():
 		#print("second_frame:", second_frame.shape, type(second_frame))
 		#print(first_frame.shape, type(first_frame), second_frame.shape, type(second_frame))
 		# get the top half of the combined frame
-	#	h, w, _ = second_frame.shape
-	#	pbp_frame[0:h//2, 0:w, :] = second_frame[0:h//2, 0:w, :]
-	#	# get the bottom half of the combined frame
-	#	pbp_frame[h//2:h, 0:w, :] = first_frame[h//2:h, 0:w, :]
-	#	
-	#	# overlay the second frame as a smaller picture in picture on the first frame
-	#	h, w, _ = second_frame.shape
-	#	pip_h = h // 4
-	#	pip_w = w // 4
-	#	pip_frame[0:h, 0:w, :] = first_frame[0:h, 0:w, :]
-	#	# scale down the second frame with cp and place it in the top-left corner
-	#	pip_frame[0:pip_h, 0:pip_w, :] = cupyx.scipy.ndimage.zoom(second_frame, (pip_h/h, pip_w/w, 1), order=1)
+		h, w, _ = second_frame.shape
+		pbp_frame[0:h//2, 0:w, :] = second_frame[0:h//2, 0:w, :]
+		# get the bottom half of the combined frame
+		pbp_frame[h//2:h, 0:w, :] = first_frame[h//2:h, 0:w, :]
+		
+		# overlay the second frame as a smaller picture in picture on the first frame
+		h, w, _ = second_frame.shape
+		pip_h = h // 4
+		pip_w = w // 4
+		pip_frame[0:h, 0:w, :] = first_frame[0:h, 0:w, :]
+		# scale down the second frame with cp and place it in the top-left corner
+		pip_frame[0:pip_h, 0:pip_w, :] = cupyx.scipy.ndimage.zoom(second_frame, (pip_h/h, pip_w/w, 1), order=1)
 		
 		FRAMES[0] = None
 		FRAMES[1] = None
@@ -358,6 +361,17 @@ def main():
 
 		#cv2.imshow("Camera", frames[CURRENT_MODE])
 		#start = time.time()
+		match CURRENT_CAM_STREAM:
+			case "cam0":
+				frame = first_frame
+			case "cam1":
+				frame = second_frame
+			case "pip":
+				frame = pip_frame
+			case "pbp":
+				frame = pbp_frame
+			case _:
+				frame = None
 		if not frames_queue.full():
 		#	frames = [
 		#		first_frame,
@@ -366,19 +380,16 @@ def main():
 		#	#	pbp_frame,
 		#	]
 		#	#frames_queue.get()
-			match CURRENT_CAM_STREAM:
-				case "cam0":
-					frame = first_frame
-				case "cam1":
-					frame = second_frame
-				case "pip":
-					frame = pip_frame
-				case "pbp":
-					frame = pbp_frame
-				case _:
-					frame = None
 			if frame is not None:
 				frames_queue.put([frame,])
+		
+		if frame is not None:
+			frame = cp.asnumpy(frame)
+			cv2.imshow("Camera", frame)
+
+			if cv2.waitKey(1) & 0xFF == ord("q"):
+				break
+
 		#else:
 		#	logger.warning("Frames queue full, dropping frames")
 		end = time.time()
