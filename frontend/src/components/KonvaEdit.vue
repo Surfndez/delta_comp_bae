@@ -28,20 +28,20 @@
         v-if="mode === 'move' && selectedObject && (selectedObject.type === 'line' || selectedObject.type === 'arrow')"
         class="flex items-center space-x-2 ml-4">
         <label class="text-l text-gray-50">Stroke width:</label>
-        <input type="number" min="1" max="20" v-model.number="selectedObject.config.strokeWidth"
+        <input type="number" min="1" max="20" v-model.number="selectedObject.strokeWidth"
           class="w-16 px-1 py-0.5 border rounded" />
         <label class="text-l text-gray-50">Color:</label>
-        <input type="color" :value="selectedObject.config.stroke" @input="onArrowLineColorChange($event.target.value)"
+        <input type="color" :value="selectedObject.stroke" @input="onArrowLineColorChange($event.target.value)"
           class="w-8 h-8 p-0 border rounded" />
       </div>
       <!-- Font size/color controls for selected text -->
       <div v-if="mode === 'move' && selectedObject && selectedObject.type === 'text'"
         class="flex items-center space-x-2 ml-4">
         <label class="text-l text-gray-50">Font size:</label>
-        <input type="number" min="8" max="100" v-model.number="selectedObject.config.fontSize"
+        <input type="number" min="8" max="100" v-model.number="selectedObject.fontSize"
           class="w-16 px-1 py-0.5 border rounded" />
         <label class="text-l text-gray-50">Color:</label>
-        <input type="color" v-model="selectedObject.config.fill" class="w-8 h-8 p-0 border rounded" />
+        <input type="color" v-model="selectedObject.fill" class="w-8 h-8 p-0 border rounded" />
       </div>
       <!-- Save overlay -->
       <button @click="save_overlay" class="ml-auto bg-green-500 text-white px-4 py-2 rounded">Save
@@ -86,13 +86,9 @@
 				}" @dragmove="handlePbpDragMove" @dragend="handlePbpDragEnd"></v-arrow>
 
         <!-- Drawn objects -->
-        <v-line v-for="(line, idx) in filteredLines" :key="'line-' + idx" :config="line.config"></v-line>
-        <v-arrow v-for="(arrow, idx) in filteredArrows" :key="'arrow-' + idx" :config="arrow.config"></v-arrow>
-        <v-text v-for="(text, idx) in filteredTexts" :key="'text-' + idx" :config="{
-						...text.config,
-						draggable: mode === 'move',
-						listening: true
-					} " @dragend="(e) => handleTextDragEnd(e, text)"></v-text>
+        <v-line v-for="(line, idx) in filteredLines" :key="'line-' + idx" :config="line"></v-line>
+        <v-arrow v-for="(arrow, idx) in filteredArrows" :key="'arrow-' + idx" :config="arrow"></v-arrow>
+        <v-text v-for="(text, idx) in filteredTexts" :key="'text-' + idx" :config="{ ...text, draggable: mode === 'move', listening: true }" @dragend="(e) => handleTextDragEnd(e, text)"></v-text>
         <!-- Handles for selected object -->
         <v-circle v-if="selectedObject && (selectedObject.type === 'line' || selectedObject.type === 'arrow')"
           :config="handleConfig('start')" @mousedown="(e) => handleHandleDown(e, 'start')"></v-circle>
@@ -174,7 +170,7 @@
         return this.overlays.filter(item => item.type === 'line');
       },
       filteredArrows() {
-        return this.overlays.filter(item => item.type === 'arrow2');
+        return this.overlays.filter(item => item.type === 'arrow');
       },
       filteredTexts() {
         return this.overlays.filter(item => item.type === 'text');
@@ -309,7 +305,7 @@
           let closestIdx = -1;
           this.overlays.forEach((item, idx) => {
             if (item.type === 'text') {
-              const textCfg = item.config;
+              const textCfg = item;
               const fontSize = textCfg.fontSize || 20;
               let width = 0;
               try {
@@ -336,7 +332,7 @@
                 closestIdx = idx;
               }
             } else {
-              const pts = item.config.points;
+              const pts = item.points;
               if (pts && pts.length >= 4) {
                 const dist = this.distanceToSegment(mx, my, pts[0], pts[1], pts[2], pts[3]);
                 if (dist < minDist && dist <= this.hitTolerance) {
@@ -368,32 +364,26 @@
         const pos = this.getRelativePointerPos(e);
         if (this.mode === 'line') {
           this.currentLine = {
+            points: [...pos, ...pos],
+            stroke: '#0000ff',
+            strokeWidth: 2,
+            lineCap: 'round',
+            lineJoin: 'round',
             type: 'line',
-            config: {
-              points: [...pos, ...pos],
-              stroke: '#0000ff',
-              strokeWidth: 2,
-              lineCap: 'round',
-              lineJoin: 'round',
-              type: 'line',
-              cursor: 'pointer',
-            }
+            cursor: 'pointer',
           };
         } else if (this.mode === 'arrow') {
           this.currentLine = {
+            points: [...pos, ...pos],
+            pointerLength: 10,
+            pointerWidth: 10,
+            fill: '#0000ff',
+            stroke: '#0000ff',
+            strokeWidth: 2,
+            lineCap: 'round',
+            lineJoin: 'round',
             type: 'arrow',
-            config: {
-              points: [...pos, ...pos],
-              pointerLength: 10,
-              pointerWidth: 10,
-              fill: '#0000ff',
-              stroke: '#0000ff',
-              strokeWidth: 2,
-              lineCap: 'round',
-              lineJoin: 'round',
-              type: 'arrow',
-              cursor: 'pointer',
-            }
+            cursor: 'pointer',
           };
         }
         if (this.currentLine) this.overlays.push(this.currentLine);
@@ -456,7 +446,7 @@
 
         if (this.mode === 'move' && this.selectedObject && this.draggingHandle) {
           const pos = this.getRelativePointerPos(e);
-          const points = this.selectedObject.config.points;
+          const points = this.selectedObject.points;
           if (this.draggingHandle === 'start') {
             let [snapX, snapY] = this.snap_coordinates(pos[0], pos[1]);
             points[0] = snapX;
@@ -481,7 +471,7 @@
         const pos = this.getRelativePointerPos(e);
         const last = this.currentLine;
         if (last) {
-          last.config.points = [last.config.points[0], last.config.points[1], pos[0], pos[1]];
+          last.points = [last.points[0], last.points[1], pos[0], pos[1]];
         }
       },
       handleMouseUp(e) {
@@ -523,7 +513,7 @@
           for (const item of this.overlays) {
             if (item.type === 'text') {
               // Check if click is inside text bounding box
-              const textCfg = item.config;
+              const textCfg = item;
               const fontSize = textCfg.fontSize || 20;
               let width = 0;
               try {
@@ -551,8 +541,8 @@
               }
               continue;
             }
-            const pts = item.config.points;
-            if (pts.length < 4) continue;
+            const pts = item.points;
+            if (!pts || pts.length < 4) continue;
             const dist = this.distanceToSegment(mx, my, pts[0], pts[1], pts[2], pts[3]);
             if (dist < minDist && dist <= this.hitTolerance) {
               minDist = dist;
@@ -572,14 +562,14 @@
           const pos = this.getRelativePointerPos(e);
           this._dragStart = {
             mouse: pos,
-            points: [...this.selectedObject.config.points],
+            points: [...this.selectedObject.points],
           };
         }
         e.cancelBubble = true;
       },
       handleConfig(which) {
         if (!this.selectedObject) return {};
-        const points = this.selectedObject.config.points;
+        const points = this.selectedObject.points;
         let x, y;
         let cursor = "default"
         if (which === 'start') {
@@ -609,17 +599,14 @@
       confirmTextInput() {
         if (this.textInput.trim() !== '') {
           this.overlays.push({
+            x: this.textInputPos.x,
+            y: this.textInputPos.y,
+            text: this.textInput,
+            fontSize: 20,
+            fill: 'black',
+            draggable: false,
+            cursor: 'pointer',
             type: 'text',
-            config: {
-              x: this.textInputPos.x,
-              y: this.textInputPos.y,
-              text: this.textInput,
-              fontSize: 20,
-              fill: 'black',
-              draggable: false,
-              cursor: 'pointer',
-              type: 'text',
-            }
           });
         }
         this.textInputVisible = false;
@@ -627,14 +614,14 @@
       },
       handleTextDragEnd(e, textObj) {
         const pos = e.target.position();
-        textObj.config.x = pos.x;
-        textObj.config.y = pos.y;
+        textObj.x = pos.x;
+        textObj.y = pos.y;
       },
       onArrowLineColorChange(color) {
         if (!this.selectedObject) return;
-        this.selectedObject.config.stroke = color;
+        this.selectedObject.stroke = color;
         if (this.selectedObject.type === 'arrow') {
-          this.selectedObject.config.fill = color;
+          this.selectedObject.fill = color;
         }
       },
       save_overlay() {

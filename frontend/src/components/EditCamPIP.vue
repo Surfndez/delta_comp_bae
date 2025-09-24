@@ -81,6 +81,13 @@
         }).catch((err) => {
           console.error("PIP error:", err)
         })
+        let message = JSON.stringify({"stream": "pip"});
+        conn.request("cam_streaming.subscribe_cam_stream", message, { timeout: 1000 }).then((response) => {
+          response = response.string()
+          console.log("Got subscribe_cam_stream (raw):", response)
+        }).catch((err) => {
+          console.error("subscribe_cam_stream error:", err)
+        })
         return;
       },
       async savePIPSettings() {

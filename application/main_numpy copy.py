@@ -48,7 +48,8 @@ def capture_frames(video_node, frame_queue):
 	Capture frames from the video node and put them in the frame queue.
 	"""
 	global TERMINATE
-	gst_command = f"v4l2src device={video_node} ! image/jpeg,format=MJPG,width=1280,height=720 ! jpegdec ! videoconvert ! gdkpixbufoverlay location=/home/edgekit/delta_comp_bae/feat_add_web_page/application/overlays/overlay.png ! videoconvert ! video/x-raw,format=BGR ! appsink max-buffers=1 drop=True"
+	#gst_command = f"v4l2src device={video_node} ! image/jpeg,format=MJPG,width=1280,height=720 ! jpegdec ! videoconvert ! gdkpixbufoverlay location=/home/edgekit/delta_comp_bae/feat_add_web_page/application/overlays/overlay.png ! videoconvert ! video/x-raw,format=BGR ! appsink max-buffers=1 drop=True"
+	gst_command = f"v4l2src device={video_node} ! image/jpeg,format=MJPG,width=1280,height=720 ! jpegdec ! videoconvert ! video/x-raw,format=BGR ! appsink max-buffers=1 drop=True"
 	cap = cv2.VideoCapture(gst_command, cv2.CAP_GSTREAMER)
 	current_second = int(time.time())
 	fps = 0
@@ -128,8 +129,8 @@ def main():
 			frames.append(frame)
 
 		# Display the frames in separate windows
-		#for i, frame in enumerate(frames):
-		#	cv2.imshow(f"Camera {i}", frame)
+		for i, frame in enumerate(frames):
+			cv2.imshow(f"Camera {i}", frame)
 		
 		if True:  # int(time.time()) != current_second:
 			#current_second = int(time.time())
