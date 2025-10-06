@@ -8,5 +8,6 @@ dependencies = [
 	"fastapi>=0.116.1",
 	"faststream[cli,nats]>=0.5.48",
 	"opencv-python",
+	"pillow>=11.3.0",
 	"uvicorn>=0.35.0",
 ]
