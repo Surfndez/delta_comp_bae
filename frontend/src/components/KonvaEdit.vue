@@ -56,8 +56,8 @@
           :config="{ x: 0, y: 0, width: configKonva.width, height: configKonva.height, image: imageObj }" />
 
         <!-- Elements for pip mode -->
-        <v-image v-if="konva_task == 'pip'"
-          :config="{ x: pip_position.x, y: pip_position.y, width: pip_position.width, height: pip_position.height, image: imageObj }" />
+        <!--v-image v-if="konva_task == 'pip'"
+          :config="{ x: pip_position.x, y: pip_position.y, width: pip_position.width, height: pip_position.height, image: imageObj }" /-->
         <!-- Pip mode handles: top-left (tl) and bottom-right (br) -->
         <v-circle v-if="konva_task == 'pip'" :config="pipHandleConfig('tl')"
           @mousedown="(e) => handlePipHandleDown(e, 'tl')"></v-circle>
@@ -639,13 +639,13 @@
       }
     },
     mounted() {
-      const img = new window.Image();
+      const img = new Image();
       img.src = strasseImg;
       img.onload = () => {
-        this.imageObj = img;
+        this.$refs.stageRef.getStage().draw();
       };
       this.imageObj = img
-      window.imageObj = this.imageObj
+      //window.imageObj = this.imageObj
       console.log(img);
     },
     watch: {

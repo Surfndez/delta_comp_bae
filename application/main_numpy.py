@@ -54,6 +54,12 @@ overlay_masked = cp.asarray(overlay_masked)
 
 TERMINATE = False
 CURRENT_CAM_STREAM = "none"
+CURURRENT_PIP_SETTINGS = {
+	"x": 50,
+	"y": 50,
+	"width": 320,
+	"height": 180,
+}
 
 video_nodes = [
 	"/dev/video0",
@@ -169,7 +175,7 @@ async def async_send_frames(frames_queue):
 	sending = 0
 	nvcomp_codec = nvcomp.Codec(algorithm="Deflate")
 	enc = nvimgcodec.Encoder()
-	async with NatsBroker() as broker:
+	async with NatsBroker(drain_timeout=10, flush_timeout=10, pending_size=1000) as broker:
 		while True:
 			fps += 1
 			new_second = int(time.time())
@@ -185,12 +191,13 @@ async def async_send_frames(frames_queue):
 				start = time.time()
 
 				frame = cp.asnumpy(frame)
-				#cv2.imshow("Camera", frame)
-				#if cv2.waitKey(1) & 0xFF == ord("q"):
-				#	break
 			#	encoded = frame
 			#	print(encoded.shape, encoded.nbytes, type(encoded))
 				encoded = nj.encode(frame, 80)
+
+			#	cv2.imshow("Web-Stream", frame)
+			#	if cv2.waitKey(1) & 0xFF == ord("q"):
+			#		break
 
 			#	nvcomp_frame = nvcomp.as_array(frame)
 			#	encoded = nvcomp_codec.encode(nvcomp_frame)
@@ -212,26 +219,35 @@ async def async_send_frames(frames_queue):
 				#message = json.dumps({"cam_id": cam_id, "frame": "dummy_frame"})
 				await broker.publish(message, subject=subject)
 				sending += time.time() - start
+				#print(time.time())
 				#asyncio.run(stream_cam_frame(f"cam0", stored_frame))
 
 def deasync_send_frames(*args, **kwargs):
 	asyncio.run(async_send_frames(*args, **kwargs))
 
 
-async def async_subscribe_cam_stream():
-	global CURRENT_CAM_STREAM
-	logger.info("Starting subscribe cam stream thread")
+async def async_subscribe_settings():
+	global CURRENT_CAM_STREAM, CURURRENT_PIP_SETTINGS
+	logger.info("Starting subscribe settings thread")
 	async with NatsBroker() as broker:
 		while True:
 			await asyncio.sleep(0.1)
+			# request cam stream going to the web interface
 			erg = await broker.request("", "cam_streaming.get_current_cam_stream")
 			erg = erg.raw_message.data.decode()
 			if erg != CURRENT_CAM_STREAM:
 				logger.info(f"Received new current cam stream: {erg}")
 				CURRENT_CAM_STREAM = erg
+			
+			# request pip settings
+			erg = await broker.request("", "cam_settings.get_cam_pip_settings")
+			erg = erg.raw_message.data.decode()
+			erg = json.loads(erg)
+			CURURRENT_PIP_SETTINGS = erg
 
-def deasync_get_subscribe_cam_stream(*args, **kwargs):
-	asyncio.run(async_subscribe_cam_stream(*args, **kwargs))
+
+def deasync_get_subscribe_settings(*args, **kwargs):
+	asyncio.run(async_subscribe_settings(*args, **kwargs))
 
 
 def main():
@@ -285,9 +301,9 @@ def main():
 		name="DeasyncStreamingThread",
 	).start()
 	threading.Thread(
-		target=deasync_get_subscribe_cam_stream,
+		target=deasync_get_subscribe_settings,
 		args=(),
-		name="deasync_get_subscribe_cam_stream-Thread",
+		name="deasync_get_subscribe_settings-Thread",
 		daemon=True,
 	).start()
 
@@ -325,11 +341,18 @@ def main():
 		
 		# overlay the second frame as a smaller picture in picture on the first frame
 		h, w, _ = second_frame.shape
-		pip_h = h // 4
-		pip_w = w // 4
+		pip_h = CURURRENT_PIP_SETTINGS["height"]
+		pip_w = CURURRENT_PIP_SETTINGS["width"]
+		# x and y are swapped because the frames are in (height, width) format
+		x = CURURRENT_PIP_SETTINGS["y"]
+		y = CURURRENT_PIP_SETTINGS["x"]
 		pip_frame[0:h, 0:w, :] = first_frame[0:h, 0:w, :]
 		# scale down the second frame with cp and place it in the top-left corner
-		pip_frame[0:pip_h, 0:pip_w, :] = cupyx.scipy.ndimage.zoom(second_frame, (pip_h/h, pip_w/w, 1), order=1)
+		try:
+			pip_frame[x:pip_h+x, y:pip_w+y, :] = cupyx.scipy.ndimage.zoom(second_frame, (pip_h/h, pip_w/w, 1), order=1)
+		except ValueError:
+			# will occur if the CURURRENT_PIP_SETTINGS change during assignment
+			pass
 		
 		FRAMES[0] = None
 		FRAMES[1] = None

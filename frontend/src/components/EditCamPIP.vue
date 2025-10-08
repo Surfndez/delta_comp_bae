@@ -6,9 +6,11 @@
 		</div>
 		<p class="mt-2">Here you can edit the PIP (picture in picture) settings.</p>
 		<div class="mb-2">
-			<button @click="loadPIPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Load
+			<button @click="loadPIPSettings"
+				class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Load
 				from device</button>
-			<button @click="savePIPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Save
+			<button @click="savePIPSettings"
+				class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Save
 				to device</button>
 			<button @click="exportPIPSettings"
 				class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Export to Laptop</button>
@@ -29,7 +31,8 @@
 						{{ error_message }}
 					</p>
 					<p v-if="error_message.includes('Validation error')" class="mt-2">
-						The content of the imported file does not match the expected format. Maybe you picked the wrong file?
+						The content of the imported file does not match the expected format. Maybe you picked the wrong
+						file?
 					</p>
 
 					<button class="mt-4" @click="() => {error_message=''}">Close</button>
@@ -66,6 +69,8 @@
 			return {
 				error_message: "",
 				cam_stream_subscription: null,
+				current_second: 0,
+				fps: 0,
 			}
 		},
 		async mounted() {
@@ -83,13 +88,51 @@
 					data = JSON.parse(data)
 					//console.log("Decoded cam data:", data)
 					let frame = "data:image/jpeg;base64," + data["frame"]
+					this.fps += 1
+					let now = Math.floor(Date.now() / 1000)
+					if (now != this.current_second) {
+						this.current_second = now
+						console.log("FPS:", this.fps)
+						console.log(this.$refs.konva_edit)
+						this.fps = 0
+					}
 					if (!this.$refs.konva_edit) {
 						return
 					}
 					this.$refs.konva_edit.imageObj.src = frame
-					//console.log(window.imageObj)
 				},
 			})
+
+			/*this.cam_stream_subscription = conn.subscribe("cam_streaming.stream_frame.0");
+			(async () => {
+				for await (const m of this.cam_stream_subscription) {
+					console.log("Received cam message:", m)
+					/*if (err) {
+						console.error("Error receiving message:", err)
+						return
+					}
+					//console.log("Received cam message:", msg)
+					let data = msg.string()
+					data = JSON.parse(data)
+					//console.log("Decoded cam data:", data)
+					let frame = "data:image/jpeg;base64," + data["frame"]
+					this.fps += 1
+					let now = Math.floor(Date.now() / 1000)
+					if (now != this.current_second) {
+						this.current_second = now
+						console.log("FPS:", this.fps)
+						console.log(this.$refs.konva_edit)
+						this.fps = 0
+					}
+					if (!this.$refs.konva_edit) {
+						return
+					}
+					this.$refs.konva_edit.imageObj.src = frame
+					this.$refs.konva_edit.$refs.stageRef.getStage().draw();
+					console.log(Date.now())
+					//console.log(window.imageObj)//
+				}
+			})().then()*/
 		},
 		deforeUnmount() {
 			if (this.cam_stream_subscription) {
@@ -108,7 +151,7 @@
 				}).catch((err) => {
 					console.error("PIP error:", err)
 				})
-				let message = JSON.stringify({"stream": "pip"});
+				let message = JSON.stringify({ "stream": "pip" });
 				conn.request("cam_streaming.subscribe_cam_stream", message, { timeout: 1000 }).then((response) => {
 					response = response.string()
 					console.log("Got subscribe_cam_stream (raw):", response)
@@ -179,7 +222,7 @@
 </script>
 
 <style scoped>
-		h1 {
-				@apply text-white;
-		}
+	h1 {
+		@apply text-white;
+	}
 </style>

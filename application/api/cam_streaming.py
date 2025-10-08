@@ -59,7 +59,7 @@ class SubsribeCamStream(BaseModel):
 	"subscribe_cam_stream_response",
 	schema=SuccessResponse,
 )
-async def subscribe_cam_stream(stream: SubsribeCamStream, logger: Logger) -> SuccessResponse:
+async def subscribe_cam_stream(stream: SubsribeCamStream, _: Logger) -> SuccessResponse:
 	"""
 	Subscribe to a specific camera stream.
 
