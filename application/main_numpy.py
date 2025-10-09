@@ -29,6 +29,9 @@ from faststream.nats.fastapi import Logger, NatsRouter, NatsBroker
 
 from api.cam_streaming import stream_cam_frame
 
+import namedthreads
+namedthreads.patch()
+
 multiprocessing.set_start_method('spawn', force=True)
 
 logger = logging.getLogger()
@@ -52,7 +55,7 @@ inverse_mask = cp.asarray(inverse_mask)
 overlay_masked = cp.asarray(overlay_masked)
 
 
-TERMINATE = False
+TERMINATE = threading.Event()
 CURRENT_CAM_STREAM = "none"
 CURURRENT_PIP_SETTINGS = {
 	"x": 50,
@@ -66,10 +69,6 @@ video_nodes = [
 	"/dev/video2",
 ]
 
-FRAMES = [
-	None,
-	None,
-]
 
 MODES = [
 	"cam0",
@@ -77,22 +76,60 @@ MODES = [
 	"pip",
 	"pbp",
 ]
-
 CURRENT_MODE = 0
 
-frames_queue = multiprocessing.Queue(maxsize=3)
 
-def capture_frames(video_node, frame_queue):
+class AlternatingFrameStore:
 	"""
-	Capture frames from the video node and put them in the frame queue.
+	This class stores frames in two slots and alternates between them.
+	The alternation prevents glitches in concurent frame read and write.
 	"""
-	global TERMINATE, FRAMES
+	def __init__(self, size):
+		"""
+		Initialize the frame store with two empty slots.
+		"""
+		self.size = size
+		self.slot_a = cp.zeros(self.size, dtype=cp.uint8)
+		self.slot_b = cp.zeros(self.size, dtype=cp.uint8)
+		self.slot_a_active = cp.array(True, dtype=cp.bool_)
+		self.stream = cp.cuda.Stream()
+		self.event = threading.Event()
+	
+	def store_frame(self, frame):
+		"""
+		Store a new frame in the inactive slot and switch the active slot.
+		"""
+		if not self.slot_a_active:
+			cp.copyto(self.slot_a, frame)
+			self.slot_a_active = True
+		else:
+			cp.copyto(self.slot_b, frame)
+			self.slot_a_active = False
+		self.event.set()
+	
+	def get_latest_frame(self):
+		"""
+		Get the latest stored frame from the active slot.
+		"""
+		if self.slot_a_active:
+			return self.slot_a
+		else:
+			return self.slot_b
+		
+
+
+def capture_frames(video_node, frame_store):
+	"""
+	Capture frames from the video node and put them in the AlternatingFrameStore.
+	"""
+	global TERMINATE
 	cam_index = video_nodes.index(video_node)
 	gst_command = f"v4l2src device={video_node} ! image/jpeg,format=MJPG,width=1280,height=720 ! jpegdec ! videoconvert ! video/x-raw,format=BGR ! appsink max-buffers=1 drop=True"
 	cap = cv2.VideoCapture(gst_command, cv2.CAP_GSTREAMER)
+	cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 	current_second = int(time.time())
 	fps = 0
-	while not TERMINATE:
+	while not TERMINATE.is_set():
 		if int(time.time()) != current_second:
 			current_second = int(time.time())
 			print(f"FPS {cam_index}:", fps)
@@ -105,29 +142,18 @@ def capture_frames(video_node, frame_queue):
 
 		try:
 			start = time.time()
-			frame = cp.asarray(numpyframe)
-			#"""
-			frame = frame * inverse_mask
-			mid = time.time()
-			frame = frame + overlay_masked
-			#frame = cv2.addWeighted(frame, 0.5, overlay, 1.0, 0)
-			#frame = cv2.add(frame, overlay)
-			end = time.time()
-			## """
-			frame = frame.astype(np.uint8)
-		#	frame = cp.asnumpy(frame)
-			#FRAMES[cam_index] = frame
-			if frame_queue.full():
-				frame_queue.get()
-			frame_queue.put(frame)
-			#numpyframe = cp.asnumpy(frame)
-			#logger.info(f"Overlay applied in {mid - start:.4f}s, conversion in {end - mid:.4f}s, total {end - start:.4f}s")
-
-			#for i, frame in enumerate(frames):
-			#cv2.imshow(f"Camera {video_node}", numpyframe)
-			#if cv2.waitKey(1) & 0xFF == ord("q"):
-			#	TERMINATE = True
-			#	break
+			with frame_store.stream:
+				frame = cp.asarray(numpyframe)
+				#"""
+				frame = frame * inverse_mask
+				mid = time.time()
+				frame = frame + overlay_masked
+				#frame = cv2.addWeighted(frame, 0.5, overlay, 1.0, 0)
+				#frame = cv2.add(frame, overlay)
+				end = time.time()
+				## """
+				frame = frame.astype(np.uint8)
+				frame_store.store_frame(frame)
 		except Exception as e:
 			print("Error:", e)
 			logger.error(f"Error in overlay processing: {e}")
@@ -139,31 +165,9 @@ def capture_frames(video_node, frame_queue):
 	print("Terminating capture thread for", video_node)
 	cap.release()
 
-def send_frames(frames_queue):
-	#encoder = nvimgcodec.Encoder()
 
-	nj = NvJpeg()
-	logger.info("Starting frame sending thread")
-	second = int(time.time())
-	fps = 0
-
-	while True:
-		fps += 1
-		new_second = int(time.time())
-		if new_second != second:
-			second = new_second
-			print("Frame sending thread FPS display:", fps)
-			fps = 0
-		#logger.info("Sending frames")
-		for frame in frames_queue.get():
-			frame = cp.asnumpy(frame)
-			encoded = nj.encode(frame)  # , quality=95)
-			stored_frame = base64.b64encode(encoded).decode("utf-8")
-			#print(type(stored_frame), len(stored_frame))
-			asyncio.run(stream_cam_frame(f"cam0", stored_frame))
-
-
-async def async_send_frames(frames_queue):
+async def async_send_frames(driver_frame):
+	global TERMINATE
 	#encoder = nvimgcodec.Encoder()
 
 	nj = NvJpeg()
@@ -176,7 +180,7 @@ async def async_send_frames(frames_queue):
 	nvcomp_codec = nvcomp.Codec(algorithm="Deflate")
 	enc = nvimgcodec.Encoder()
 	async with NatsBroker(drain_timeout=10, flush_timeout=10, pending_size=1000) as broker:
-		while True:
+		while not TERMINATE.is_set():
 			fps += 1
 			new_second = int(time.time())
 			if new_second != second:
@@ -187,7 +191,11 @@ async def async_send_frames(frames_queue):
 				encoding = 0
 				sending = 0
 			#logger.info("Sending frames")
-			for cam_id, frame in enumerate(frames_queue.get()):
+			if not driver_frame.event.wait(timeout=3):
+				continue
+			driver_frame.event.clear()
+			frames = [driver_frame.get_latest_frame(),]
+			for cam_id, frame in enumerate(frames):
 				start = time.time()
 
 				frame = cp.asnumpy(frame)
@@ -250,11 +258,26 @@ def deasync_get_subscribe_settings(*args, **kwargs):
 	asyncio.run(async_subscribe_settings(*args, **kwargs))
 
 
+def disaply_driver_frame(driver_frame):
+	global TERMINATE
+	while not TERMINATE.is_set():
+		if not driver_frame.event.wait(timeout=3):
+			continue
+		driver_frame.event.clear()
+		frame = driver_frame.get_latest_frame()
+		frame = cp.asnumpy(frame)
+		cv2.imshow("Driver Window^2", frame)
+		if cv2.waitKey(1) & 0xFF == ord("q"):
+			break
+	TERMINATE.set()
+	cv2.destroyAllWindows()
+
+
 def main():
 	"""
 	Main function to start the application.
 	"""
-	global TERMINATE, FRAMES, CURRENT_MODE
+	global TERMINATE, CURRENT_MODE
 	logger.info("Starting the application...")
 
 	# Initialize video capture for multiple cameras
@@ -262,43 +285,34 @@ def main():
 		0,
 		2,
 	]  # Example camera IDs
-	frame_queues = []
+	frame_stores = []
 	for camera_id, video_node in zip(camera_ids, video_nodes):
 
 		logger.info(f"Initializing camera {camera_id} with node: {video_node}")
 		#capture_frames(video_node, frame_queue)
-		queue = multiprocessing.Queue(maxsize=3)
-		frame_queues.append(queue)
-		#threading.Thread(
-		multiprocessing.Process(
+		frame_store = AlternatingFrameStore((720, 1280, 3))
+		frame_stores.append(frame_store)
+		threading.Thread(
 			target=capture_frames,
-			args=(video_node, queue),
+			args=(video_node, frame_store),
 			name=f"CameraThread-{camera_id}",
 		).start()
 
+	driver_frame = AlternatingFrameStore((720, 1280, 3))
 	pbp_frame = cp.zeros((720, 1280, 3), dtype=cp.uint8)
 	pip_frame = cp.zeros((720, 1280, 3), dtype=cp.uint8)
 	current_second = 0
 	fps = 0
-#	multiprocessing.Process(
-#	#threading.Thread(
-#		target=send_frames,
-#		args=(frames_queue,),
-#		name="StreamingThread",
-#	).start()
 
-#	multiprocessing.Process(
-#	#threading.Thread(
-#		target=asyncio.run,
-#		args=(async_send_frames(frames_queue),),
-#		name="AsyncStreamingThread",
-#	).start()
-
-	multiprocessing.Process(
-	#threading.Thread(
+	threading.Thread(
 		target=deasync_send_frames,
-		args=(frames_queue,),
+		args=(driver_frame,),
 		name="DeasyncStreamingThread",
+	).start()
+	threading.Thread(
+		target=disaply_driver_frame,
+		args=(driver_frame,),
+		name="DisplayDriverFrame-Thread",
 	).start()
 	threading.Thread(
 		target=deasync_get_subscribe_settings,
@@ -307,117 +321,66 @@ def main():
 		daemon=True,
 	).start()
 
-	#encoder = nvimgcodec.Encoder()
-	while True:
-		time.sleep(0.001)
-		while FRAMES[0] is None or FRAMES[1] is None:
-			try:
-				FRAMES[0] = frame_queues[0].get_nowait()
-			except:
-				pass
-			try:
-				FRAMES[1] = frame_queues[1].get_nowait()
-			except:
-				pass
-			try:
-				time.sleep(0.001)
-			except KeyboardInterrupt:
-				TERMINATE = True
-				break
-			#pass
-		if TERMINATE:
-			break
-		
-		first_frame = FRAMES[0]
-		#print("first_frame:", first_frame.shape, type(first_frame))
-		second_frame = FRAMES[1]
-		#print("second_frame:", second_frame.shape, type(second_frame))
-		#print(first_frame.shape, type(first_frame), second_frame.shape, type(second_frame))
-		# get the top half of the combined frame
-		h, w, _ = second_frame.shape
-		pbp_frame[0:h//2, 0:w, :] = second_frame[0:h//2, 0:w, :]
-		# get the bottom half of the combined frame
-		pbp_frame[h//2:h, 0:w, :] = first_frame[h//2:h, 0:w, :]
-		
-		# overlay the second frame as a smaller picture in picture on the first frame
-		h, w, _ = second_frame.shape
-		pip_h = CURURRENT_PIP_SETTINGS["height"]
-		pip_w = CURURRENT_PIP_SETTINGS["width"]
-		# x and y are swapped because the frames are in (height, width) format
-		x = CURURRENT_PIP_SETTINGS["y"]
-		y = CURURRENT_PIP_SETTINGS["x"]
-		pip_frame[0:h, 0:w, :] = first_frame[0:h, 0:w, :]
-		# scale down the second frame with cp and place it in the top-left corner
-		try:
-			pip_frame[x:pip_h+x, y:pip_w+y, :] = cupyx.scipy.ndimage.zoom(second_frame, (pip_h/h, pip_w/w, 1), order=1)
-		except ValueError:
-			# will occur if the CURURRENT_PIP_SETTINGS change during assignment
-			pass
-		
-		FRAMES[0] = None
-		FRAMES[1] = None
 
-		start = time.time()
-	#	frames = [
-	#		cp.asnumpy(first_frame),
-	#		cp.asnumpy(second_frame),
-	#		cp.asnumpy(pip_frame),
-	#		cp.asnumpy(pbp_frame),
-	#	]
-		#frame = nvimgcodec.as_image(first_frame)
-		#print("first_frame:", first_frame.shape, type(first_frame))
-	#	frames = [
-	#	#	nvimgcodec.as_image(first_frame),
-	#	#	nvimgcodec.as_image(second_frame),
-	#	#	nvimgcodec.as_image(pip_frame),
-	#	#	nvimgcodec.as_image(pbp_frame),
-	#		first_frame,
-	#		second_frame,
-	#		pip_frame,
-	#		pbp_frame,
-	#	]
-		#print(frames)
-		#encoded = encoder.encode(frames, "jpeg")  # , 95)
-		#print(encoded)
-		#frame = encoder.encode(frame, "jpeg")
-		#print(frame)
+	processing_stream = cp.cuda.Stream()
+	idle_time = 0
+	while not TERMINATE.is_set():
 
-		#cv2.imshow("Camera", frames[CURRENT_MODE])
-		#start = time.time()
+		idle_start = time.time()
 		match CURRENT_CAM_STREAM:
 			case "cam0":
-				frame = first_frame
+				frame_stores[0].event.wait()
 			case "cam1":
-				frame = second_frame
+				frame_stores[1].event.wait()
 			case "pip":
-				frame = pip_frame
+				frame_stores[0].event.wait()
 			case "pbp":
-				frame = pbp_frame
-			case _:
-				frame = None
-		if not frames_queue.full():
-		#	frames = [
-		#		first_frame,
-		#		second_frame,
-		#	#	pip_frame,
-		#	#	pbp_frame,
-		#	]
-		#	#frames_queue.get()
-			if frame is not None:
-				frames_queue.put([frame,])
-		
-		if frame is not None:
-			frame = cp.asnumpy(frame)
-			cv2.imshow("Camera", frame)
+				frame_stores[0].event.wait()
+		idle_time += time.time() - idle_start
+		frame_stores[0].event.clear()
+		frame_stores[1].event.clear()
 
-			if cv2.waitKey(1) & 0xFF == ord("q"):
+		with processing_stream:
+			first_frame = frame_stores[0].get_latest_frame()
+			second_frame = frame_stores[1].get_latest_frame()
+
+			# get the top half of the combined frame
+			h, w, _ = second_frame.shape
+			pbp_frame[0:h//2, 0:w, :] = second_frame[0:h//2, 0:w, :]
+			# get the bottom half of the combined frame
+			pbp_frame[h//2:h, 0:w, :] = first_frame[h//2:h, 0:w, :]
+			
+			# overlay the second frame as a smaller picture in picture on the first frame
+			h, w, _ = second_frame.shape
+			pip_h = CURURRENT_PIP_SETTINGS["height"]
+			pip_w = CURURRENT_PIP_SETTINGS["width"]
+			# x and y are swapped because the frames are in (height, width) format
+			x = CURURRENT_PIP_SETTINGS["y"]
+			y = CURURRENT_PIP_SETTINGS["x"]
+			pip_frame[0:h, 0:w, :] = first_frame[0:h, 0:w, :]
+			# scale down the second frame with cp and place it in the top-left corner
+			try:
+				pip_frame[x:pip_h+x, y:pip_w+y, :] = cupyx.scipy.ndimage.zoom(second_frame, (pip_h/h, pip_w/w, 1), order=1)
+			except ValueError:
+				# will occur if the CURURRENT_PIP_SETTINGS change during assignment
+				pass
+			except KeyboardInterrupt:
 				break
 
-		#else:
-		#	logger.warning("Frames queue full, dropping frames")
-		end = time.time()
-		#print(f"Processing frames took {end - start}")
-		
+			match CURRENT_CAM_STREAM:
+				case "cam0":
+					frame = first_frame
+				case "cam1":
+					frame = second_frame
+				case "pip":
+					frame = pip_frame
+				case "pbp":
+					frame = pbp_frame
+				case _:
+					frame = None
+
+			if frame is not None:
+				driver_frame.store_frame(frame)
 		
 
 		fps += 1
@@ -427,18 +390,13 @@ def main():
 			CURRENT_MODE = (CURRENT_MODE + 1) % len(MODES)
 			print("FPS display:", fps)
 			print("CURRENT_CAM_STREAM:", CURRENT_CAM_STREAM)
+			print("Main loop idle time per second:", idle_time)
 			fps = 0
-		
-		#cv2.imshow("Camera", cp.asnumpy(frames[CURRENT_MODE]))
-		#cv2.imshow("Camera", frames[CURRENT_MODE])
-
-		#if cv2.waitKey(1) & 0xFF == ord("q"):
-		#	break
+			idle_time = 0
 
 	logger.info("Stopping the application...")
 	# Release resources
-	TERMINATE = True
-	cv2.destroyAllWindows()
+	TERMINATE.set()
 	logger.info("Application stopped.")
 
 
@@ -448,4 +406,4 @@ if __name__ == "__main__":
 	except Exception as e:
 		logger.exception(f"Application error: {e}")
 		logger.info("Stopping the application...")
-		TERMINATE = True
+		TERMINATE.set()
