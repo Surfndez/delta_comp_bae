@@ -3,11 +3,12 @@
 Module for interaction with the camera settings.
 """
 
+from typing import Annotated, Literal, Optional, Required
+
 import logging
 
 from faststream.nats.fastapi import Logger, NatsRouter
 from pydantic import BaseModel, Field
-from typing import Optional, Literal, Annotated, Required
 
 from api.helpers import ExceptionMiddleware, SuccessResponse
 
@@ -21,8 +22,10 @@ pip_settings = {"x": 50, "y": 50, "width": 320, "height": 180}
 pbp_settings = {"y_top": 50, "height_top": 320, "y_bottom": 25}
 cam_overlay = []
 
+
 class CamId(BaseModel):
 	"""Model for accessing cam by its id."""
+
 	cam_id: str = Field(examples=["cam_1"])
 
 
@@ -30,20 +33,21 @@ class CamOverlayElement(BaseModel):
 	"""
 	Definition fo the attributes of a single overlay element.
 	"""
+
 	def model_dump(self, **kwargs):
 		"""Override to exclude None values by default"""
-		kwargs.setdefault('exclude_unset', True)
+		kwargs.setdefault("exclude_unset", True)
 		return super().model_dump(**kwargs)
-	
-	#type: str = Field(examples=["line", "arrow", "text"])
+
+	# type: str = Field(examples=["line", "arrow", "text"])
 	type: Annotated[Literal["line", "arrow", "text"], Required]
 	cursor: str = Field(examples=["pointer"])
 	# Text specific attributes
 	x: Optional[int] = 0
 	y: Optional[int] = 0
-	#text: Annotated[str, Optional] = Field(examples=["Sample Text"])
+	# text: Annotated[str, Optional] = Field(examples=["Sample Text"])
 	text: Optional[str] = Field(default=None, examples=["Sample Text"])
-	#text: Optional[str]
+	# text: Optional[str]
 	fontSize: Optional[int] = Field(default=None, examples=[20])
 	fill: Optional[str] = Field(default=None, examples=["#00FF00"])
 	draggable: Optional[bool] = False
@@ -60,11 +64,13 @@ class CamOverlayElement(BaseModel):
 
 class CamOverlay(BaseModel):
 	"""Model for describing cam overlay data."""
+
 	overlay: list[CamOverlayElement] = Field(examples=["<JSON Encoded Overlay Data>"])
 
 
 class CamPBPSettings(BaseModel):
 	"""Model for describing cam PBP settings."""
+
 	y_top: int = Field(examples=[50])
 	height_top: int = Field(examples=[320])
 	y_bottom: int = Field(examples=[25])
@@ -72,6 +78,7 @@ class CamPBPSettings(BaseModel):
 
 class CamPIPSettings(BaseModel):
 	"""Model for describing cam PIP settings."""
+
 	x: int = Field(examples=[50])
 	y: int = Field(examples=[50])
 	width: int = Field(examples=[320])
@@ -90,7 +97,7 @@ async def set_cam_overlay(message: list[CamOverlayElement], logger: Logger) -> S
 	return-schema: SuccessResponse
 	"""
 	global cam_overlay
-	logger.info(f"Saving overlay data")
+	logger.info("Saving overlay data")
 	cam_overlay = [m.model_dump() for m in message]
 	print("Overlay:", cam_overlay)
 	return {"success": True}
@@ -107,8 +114,7 @@ async def get_cam_overlay(logger: Logger) -> CamOverlay:
 
 	return-schema: CamOverlay
 	"""
-	global cam_overlay
-	logger.info(f"Getting overlay data")
+	logger.info("Getting overlay data")
 	return cam_overlay
 
 
@@ -138,7 +144,7 @@ async def set_cam_pip_settings(message: CamPIPSettings, logger: Logger) -> Succe
 	return-schema: SuccessResponse
 	"""
 	global pip_settings
-	logger.info(f"Saving PIP settings")
+	logger.info("Saving PIP settings")
 	pip_settings = message.model_dump()
 	return {"success": True}
 
@@ -154,8 +160,7 @@ async def get_cam_pip_settings(logger: Logger) -> CamPIPSettings:
 
 	return-schema: CamPIPSettings
 	"""
-	global pip_settings
-	logger.info(f"Getting PIP settings")
+	logger.info("Getting PIP settings")
 	return pip_settings
 
 
@@ -185,7 +190,7 @@ async def set_cam_pbp_settings(message: CamPBPSettings, logger: Logger) -> Succe
 	return-schema: SuccessResponse
 	"""
 	global pbp_settings
-	logger.info(f"Saving PBP settings")
+	logger.info("Saving PBP settings")
 	pbp_settings = message.model_dump()
 	return {"success": True}
 
@@ -201,8 +206,7 @@ async def get_cam_pbp_settings(logger: Logger) -> CamPBPSettings:
 
 	return-schema: CamPBPSettings
 	"""
-	global pbp_settings
-	logger.info(f"Getting PBP settings")
+	logger.info("Getting PBP settings")
 	return pbp_settings
 
 
@@ -218,6 +222,3 @@ async def validate_pbp_settings(message: CamPBPSettings, logger: Logger) -> Succ
 	return-schema: SuccessResponse
 	"""
 	return {"success": True}
-
-
-

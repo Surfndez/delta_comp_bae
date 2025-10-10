@@ -58,4 +58,9 @@ ignore = [
 	"PLR2004",  # Magic value used in comparison, consider replacing `2` with a constant variable
 	"UP015",  # Unnecessary mode argument
 	"W191",  # Indentation contains tabs
+
+	# Project specific:
+	"PLW0603",  # Allow global state
+	"UP045",  # Allow Optional type for distinguishment betweenvalue None and undefined values with asyncAPI
+	"N815",  # "Allow mixedCase variables for API definition as these messages come from JS
 ]

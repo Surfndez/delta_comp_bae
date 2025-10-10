@@ -9,24 +9,21 @@ It will
 
 import asyncio
 import base64
+import json
 import logging
+import threading
 import time
 
-import cv2
-import threading
-import numpy as np
-
+from faststream.nats.fastapi import NatsBroker
 from nvjpeg import NvJpeg
+
 import cupy as cp
 import cupyx
 import cupyx.scipy.ndimage
-
-import json
-from faststream.nats.fastapi import NatsBroker
-
+import cv2
+import numpy as np
 
 from overlay_generation import generate_recording_overlays_and_feed_to_alternating_frame_store
-
 
 # logging setup
 logger = logging.getLogger()
@@ -62,10 +59,10 @@ current_pip_settings = {
 
 
 # overlay loading and preprocessing
-overlay = cv2.imread("overlays/overlay.png",flags=cv2.IMREAD_UNCHANGED)
+overlay = cv2.imread("overlays/overlay.png", flags=cv2.IMREAD_UNCHANGED)
 alpha = overlay[:, :, 3]
 mask = alpha[:, :, np.newaxis] / 255.0
-inverse_mask = (1 - mask)
+inverse_mask = 1 - mask
 overlay = overlay[:, :, :3]  # Remove alpha channel
 overlay_masked = overlay * mask
 
@@ -78,6 +75,7 @@ class AlternatingFrameStore:
 	This class stores frames in two slots and alternates between them.
 	The alternation prevents glitches in concurent frame read and write.
 	"""
+
 	def __init__(self, size):
 		"""
 		Initialize the frame store with two empty slots.
@@ -88,7 +86,7 @@ class AlternatingFrameStore:
 		self.slot_a_active = cp.array(True, dtype=cp.bool_)
 		self.stream = cp.cuda.Stream()
 		self.event = threading.Event()
-	
+
 	def store_frame(self, frame):
 		"""
 		Store a new frame in the inactive slot and switch the active slot.
@@ -102,7 +100,7 @@ class AlternatingFrameStore:
 				self.slot_a_active = False
 		self.stream.synchronize()
 		self.event.set()
-	
+
 	def get_latest_frame(self):
 		"""
 		Get the latest stored frame from the active slot.
@@ -111,16 +109,15 @@ class AlternatingFrameStore:
 			return self.slot_a
 		else:
 			return self.slot_b
-		
 
 
 def capture_frames(video_node, frame_store):
 	"""
 	Capture frames from the video node and put them in the AlternatingFrameStore.
 	"""
-	global TERMINATE
 	cam_index = VIDEO_NODES.index(video_node)
-	gst_command = f"v4l2src device={video_node} ! image/jpeg,format=MJPG,width=1280,height=720 ! jpegdec ! videoconvert ! video/x-raw,format=BGR ! appsink max-buffers=1 drop=True"
+	gst_command = f"v4l2src device={video_node} ! image/jpeg,format=MJPG,width=1280,height=720 ! jpegdec ! \
+		videoconvert ! video/x-raw,format=BGR ! appsink max-buffers=1 drop=True"
 	cap = cv2.VideoCapture(gst_command, cv2.CAP_GSTREAMER)
 	cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 	current_second = 0
@@ -146,8 +143,8 @@ def capture_frames(video_node, frame_store):
 			frame_store.store_frame(frame)
 		except Exception as e:
 			logger.error(f"Error in overlay processing: {e}")
-	
-	logging.info(f"Terminating capture thread for {video_node}")
+
+	logger.info(f"Terminating capture thread for {video_node}")
 	cap.release()
 
 
@@ -155,7 +152,6 @@ async def async_send_frames(driver_frame, recording_mask, recording_mask_inverse
 	"""
 	Asynchronously send frames from the driver_frame store to the NATS broker.
 	"""
-	global TERMINATE
 	nj = NvJpeg()
 	logger.info("Starting frame sending thread")
 	second = 0
@@ -171,13 +167,16 @@ async def async_send_frames(driver_frame, recording_mask, recording_mask_inverse
 			new_second = int(time.time())
 			if new_second != second:
 				second = new_second
-				logger.info(f"Frame sending thread FPS display: {fps}, msg length: {length}, encoding time: {encoding:.4f}s, sending time: {sending:.4f}s, idle time: {idle_time:.4f}s")
+				logger.info(
+					f"Frame sending thread FPS display: {fps}, msg length: {length}, \
+					encoding time: {encoding:.4f}s, sending time: {sending:.4f}s, idle time: {idle_time:.4f}s",
+				)
 				fps = 0
 				length = 0
 				encoding = 0
 				sending = 0
 				idle_time = 0
-			#logger.info("Sending frames")
+			# logger.info("Sending frames")
 			start = time.time()
 			if not driver_frame.event.wait(timeout=3):
 				continue
@@ -206,6 +205,7 @@ async def async_send_frames(driver_frame, recording_mask, recording_mask_inverse
 			await broker.publish(message, subject=subject)
 			sending += time.time() - start
 
+
 def deasync_send_frames(*args, **kwargs):
 	"""
 	Deasynchronous wrapper for async_send_frames.
@@ -228,7 +228,7 @@ async def async_subscribe_settings():
 			if erg != current_cam_stream:
 				logger.info(f"Received new current cam stream: {erg}")
 				current_cam_stream = erg
-			
+
 			# request pip settings
 			erg = await broker.request("", "cam_settings.get_cam_pip_settings")
 			erg = erg.raw_message.data.decode()
@@ -247,7 +247,6 @@ def display_driver_frame(driver_frame, recording_mask, recording_mask_inverse):
 	"""
 	Live display the frames from the driver_frame store in a window.
 	"""
-	global TERMINATE
 	time.sleep(1)
 	while not TERMINATE.is_set():
 		erg = driver_frame.event.wait(timeout=3)
@@ -269,11 +268,10 @@ def display_driver_frame(driver_frame, recording_mask, recording_mask_inverse):
 	cv2.destroyAllWindows()
 
 
-def main():
+def main():  # noqa: PLR0912, PLR0915
 	"""
 	Main function to setup and start the application.
 	"""
-	global TERMINATE, CURRENT_MODE
 	logger.info("Starting the application...")
 
 	# Initialize video capture for multiple cameras
@@ -333,7 +331,6 @@ def main():
 	frame_stores[0].event.clear()
 	frame_stores[1].event.clear()
 	while not TERMINATE.is_set():
-
 		idle_start = time.time()
 		match current_cam_stream:
 			case "cam0":
@@ -361,10 +358,10 @@ def main():
 
 			# get the top half of the combined frame
 			h, w, _ = second_frame.shape
-			pbp_frame[0:h//2, 0:w, :] = second_frame[0:h//2, 0:w, :]
+			pbp_frame[0 : h // 2, 0:w, :] = second_frame[0 : h // 2, 0:w, :]
 			# get the bottom half of the combined frame
-			pbp_frame[h//2:h, 0:w, :] = first_frame[h//2:h, 0:w, :]
-			
+			pbp_frame[h // 2 : h, 0:w, :] = first_frame[h // 2 : h, 0:w, :]
+
 			# overlay the second frame as a smaller picture in picture on the first frame
 			h, w, _ = second_frame.shape
 			pip_h = current_pip_settings["height"]
@@ -375,17 +372,20 @@ def main():
 			pip_frame[0:h, 0:w, :] = first_frame[0:h, 0:w, :]
 			# scale down the second frame with cp and place it in the top-left corner
 			try:
-				pip_frame[x:pip_h+x, y:pip_w+y, :] = cupyx.scipy.ndimage.zoom(second_frame, (pip_h/h, pip_w/w, 1), order=1)
+				pip_frame[x : pip_h + x, y : pip_w + y, :] = cupyx.scipy.ndimage.zoom(
+					second_frame,
+					(pip_h / h, pip_w / w, 1),
+					order=1,
+				)
 			except ValueError:
 				# will occur if the current_pip_settings change during assignment
 				pass
 			except KeyboardInterrupt:
 				break
-		
+
 		start = time.time()
 		processing_stream.synchronize()
 		cuda_sync_time += time.time() - start
-
 
 		match current_cam_stream:
 			case "cam0":
@@ -401,13 +401,15 @@ def main():
 
 		if frame is not None:
 			driver_frame.store_frame(frame)
-		
 
 		fps += 1
 		new_second = int(time.time())
 		if new_second != current_second:
 			current_second = new_second
-			logger.info(f"Main loop statistics: FPS: {fps} idle time: {idle_time:.4f}s, cuda sync time: {cuda_sync_time:.4f}s")
+			logger.info(
+				f"Main loop statistics: FPS: {fps} idle time: {idle_time:.4f}s, \
+				cuda sync time: {cuda_sync_time:.4f}s",
+			)
 			logger.info(f"current_cam_stream: {current_cam_stream}")
 			fps = 0
 			idle_time = 0
@@ -422,8 +424,8 @@ def main():
 if __name__ == "__main__":
 	try:
 		main()
-	except:
-		logger.exception(f"Application error:")
+	except Exception:
+		logger.exception("Application error:")
 	finally:
 		logger.info("Stopping the application...")
 		TERMINATE.set()

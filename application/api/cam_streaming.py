@@ -3,14 +3,13 @@
 CAM Streaming module for FastStream application.
 """
 
+from typing import Literal
+
 import json
 import logging
 
-from faststream.nats.fastapi import Logger, NatsRouter, NatsBroker
+from faststream.nats.fastapi import Logger, NatsBroker, NatsRouter
 from pydantic import BaseModel, Field
-
-from typing import Optional, Literal, Annotated
-
 
 from api.helpers import ExceptionMiddleware, SuccessResponse
 
@@ -18,7 +17,6 @@ logger = logging.getLogger(__name__)
 
 router = NatsRouter(include_in_schema=True, name="Cam Streaming", middlewares=[ExceptionMiddleware])
 CURRENT_CAM_STREAM = "none"
-
 
 
 class StreamCamFrame(BaseModel):
@@ -37,6 +35,7 @@ def stream_cam_frame_dummy():
 	"""Dummy function for publisher documentation"""
 	return
 
+
 async def stream_cam_frame(cam_id: str, frame: str):
 	"""
 	Receive cam frame and stream it to all subscribers.
@@ -44,13 +43,14 @@ async def stream_cam_frame(cam_id: str, frame: str):
 	return-schema: None
 	"""
 	subject = f"cam_streaming.stream_frame.{cam_id}"
-	#logger.info(f"Streaming frame of cam: {cam_id} to: {subject}")
+	# logger.info(f"Streaming frame of cam: {cam_id} to: {subject}")
 	async with NatsBroker() as broker:
 		await broker.publish(json.dumps({"cam_id": cam_id, "frame": frame}), subject=subject)
 
 
 class SubsribeCamStream(BaseModel):
 	"""Model for subscribing to a cam stream."""
+
 	stream: Literal["cam1", "cam2", "pip", "pbp", "none"]
 
 
@@ -82,6 +82,5 @@ async def get_current_cam_stream(logger: Logger) -> str:
 
 	return-schema: SubsribeCamStream
 	"""
-	global CURRENT_CAM_STREAM
 	logger.info(f"Current cam stream: {CURRENT_CAM_STREAM}")
 	return CURRENT_CAM_STREAM

@@ -3,11 +3,12 @@
 Auth module for FastStream application.
 """
 
+from typing import Optional
+
 import logging
 
 from faststream import BaseMiddleware
 from pydantic import BaseModel
-from typing import Optional
 
 logger = logging.getLogger(__name__)
 
