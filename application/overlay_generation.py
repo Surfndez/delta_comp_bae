@@ -13,9 +13,14 @@ Following information will be shown:
 
 import datetime
 import numpy as np
+import time
+import logging
+
+import cupy as cp
 
 from PIL import Image, ImageDraw, ImageFont
 
+logger = logging.getLogger(__name__)
 
 WIDTH = 1280
 HEIGHT = 720
@@ -33,13 +38,12 @@ def generate_overlay(camera_name: str, filename: str) -> Image.Image:
 		Image.Image: The generated overlay image.
 	"""
 	# Create a blank image with transparent background
-	image = Image.new("RGBA", (WIDTH, HEIGHT), (128, 128, 128, 255))
+	image = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
 	draw = ImageDraw.Draw(image)
 
 	## # Load a font
 	## font_path = "arial.ttf"  # Update this path to a valid font file on your system
 	font_size = 24
-	fs = font_size
 	## font = ImageFont.truetype(font_path, font_size)
 
 	# Get the current timestamp
@@ -47,16 +51,11 @@ def generate_overlay(camera_name: str, filename: str) -> Image.Image:
 	time_string = datetime.datetime.now().strftime("%H:%M:%S")
 
 	# Define text positions
-	padding = 10
-	p = padding
-	o = font_size + 5  # offset between lines
-	timestamp_position = (padding, padding)
-	camera_name_position = (padding, padding + font_size + 5)
-	filename_position = (padding, padding + 2 * (font_size + 5))
+	p = 10  # padding
 
 	# Draw text on the image
-	text_color = (255, 255, 255, 128)  # White color
-	stroke_color = (0, 0, 0, 128)    # Black color for better visibility
+	text_color = (255, 255, 255, 255)  # White color
+	stroke_color = (0, 0, 0, 255)    # Black color for better visibility
 	text_kwargs = {
 		"font_size": font_size,
 		"fill": text_color,
@@ -69,6 +68,31 @@ def generate_overlay(camera_name: str, filename: str) -> Image.Image:
 	draw.text((WIDTH//2, HEIGHT-p), f"{filename}", anchor="mb", **text_kwargs)
 
 	return image
+
+
+def generate_recording_overlays_and_feed_to_alternating_frame_store(recording_mask, recording_mask_inverse, camera_name: str, filename: str, TERMINATE):
+	"""
+	Generate overlay images and feed them to the given frame store.
+	"""
+	stream = cp.cuda.Stream()
+	while not TERMINATE.is_set():
+		overlay_image = generate_overlay(camera_name, filename)
+		# convert overlay_image to cupy array
+		with stream:
+			overlay_image = cp.asarray(overlay_image)
+			alpha = overlay_image[:, :, 3]
+			mask = alpha[:, :, np.newaxis] / 255.0
+			inverse_mask = (1 - mask)
+			overlay_image = overlay_image[:, :, :3]  # Remove alpha channel
+			overlay_masked = overlay_image * mask
+			# convert to uint8
+			overlay_masked = overlay_masked.astype(cp.uint8)
+			inverse_mask = inverse_mask.astype(cp.uint8)
+		stream.synchronize()
+		recording_mask.store_frame(overlay_masked)
+		recording_mask_inverse.store_frame(inverse_mask)
+		logger.info("Stored new overlay frame")
+		time.sleep(1-time.time()%1)  # wait until the next full second
 
 
 def generate_test_overlay_and_save():
