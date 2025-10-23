@@ -12,6 +12,7 @@ from faststream.nats.fastapi import Logger, NatsBroker, NatsRouter
 from pydantic import BaseModel, Field
 
 from api.helpers import ExceptionMiddleware, SuccessResponse
+from settings import VIDEO_NODES, CAM_STREAMS, AVAILABLE_CAM_STREAMS
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +52,7 @@ async def stream_cam_frame(cam_id: str, frame: str):
 class SubsribeCamStream(BaseModel):
 	"""Model for subscribing to a cam stream."""
 
-	stream: Literal["cam1", "cam2", "pip", "pbp", "none"]
+	stream: Literal[tuple([e for e in AVAILABLE_CAM_STREAMS])]
 
 
 @router.subscriber("cam_streaming.subscribe_cam_stream")
@@ -84,3 +85,18 @@ async def get_current_cam_stream(logger: Logger) -> str:
 	"""
 	logger.info(f"Current cam stream: {CURRENT_CAM_STREAM}")
 	return CURRENT_CAM_STREAM
+
+
+@router.subscriber("cam_streaming.get_video_nodes")
+@router.publisher(
+	"video_nodes_response",
+	schema=list,
+)
+async def get_video_nodes(logger: Logger) -> list:
+	"""
+	Get the list of available video nodes.
+
+	return-schema: list
+	"""
+	logger.info("Getting video nodes")
+	return VIDEO_NODES

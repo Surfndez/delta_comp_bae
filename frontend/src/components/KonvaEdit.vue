@@ -650,6 +650,16 @@
       //window.imageObj = this.imageObj
       //console.log(img);
     },
+    async beforeUnmount() {
+      const conn = await getCONN();
+      let settings = JSON.stringify({});
+      conn.request("cam_settings.set_temporary_settings", settings, { timeout: 1000 }).then((response) => {
+        console.log("Saved temporary settings:", response.string())
+      }).catch((err) => {
+        console.error("Temporary settings error:", err)
+      })
+      return;
+		},
     watch: {
       snapToGrid(val) {
         this.grid_size = val ? 10 : 1;
@@ -662,6 +672,19 @@
         }
       },
       pip_position: {
+        async handler(newVal) {
+          const conn = await getCONN();
+          let settings = JSON.stringify(newVal);
+          conn.request("cam_settings.set_temporary_settings", settings, { timeout: 1000 }).then((response) => {
+            console.log("Saved temporary settings:", response.string())
+          }).catch((err) => {
+            console.error("Temporary settings error:", err)
+          })
+          return;
+        },
+        deep: true
+      },
+      pbp_positions: {
         async handler(newVal) {
           const conn = await getCONN();
           let settings = JSON.stringify(newVal);

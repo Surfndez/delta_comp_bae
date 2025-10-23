@@ -6,6 +6,33 @@
 		</div>
 		<p class="mt-2">Here you can edit the overlay for each camera.</p>
 
+
+		<h2>CAM Seletion</h2>
+
+		<div class="grid grid-cols-2 w-fit">
+			<p class="self-center">Camera</p>
+			<div class="listbox">
+				<Listbox v-model="selected_cam">
+					<ListboxButton class="button relative ui-open:rounded-bl-none ui-open:bg-none ui-open:bg-btn_dark">
+						<span class="flex">
+							{{ selected_cam }}
+							<HIcon name="ChevronUpDownIcon" class="h-5 w-5" aria-hidden="true"/>
+						</span>
+					</ListboxButton>
+					<ListboxOptions v-slot="{ active, selected }" class="z-20 rounded-tl-none absolute overflow-auto rounded-md">
+						<ListboxOption
+							v-for="cam in available_cams"
+							:value="cam"
+							:key="cam"
+						>
+							{{ cam }}
+						</ListboxOption>
+					</ListboxOptions>
+				</Listbox>
+			</div>
+		</div>
+
+		<h2>Overlay Settings Management</h2>
 		<div class="mb-2">
 			<button @click="loadOverlaySettings"
 				class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Load from device</button>
@@ -17,7 +44,9 @@
 				class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Import from Laptop</button>
 		</div>
 
-		<KonvaEdit ref="konva_edit" />
+		
+		<h2>Overlay Editor</h2>
+		<KonvaEdit class="mt-2" ref="konva_edit" />
 
 		<Dialog :open="error_message!=''" class="relative z-50">
 			<div class="fixed inset-0 flex w-screen items-center justify-center p-4 bg-black/50">
@@ -52,6 +81,10 @@
 		DialogPanel,
 		DialogTitle,
 		DialogDescription,
+		Listbox,
+		ListboxButton,
+		ListboxOptions,
+		ListboxOption,
 		Switch,
 	} from '@headlessui/vue';
 	import KonvaEdit from '@/components/KonvaEdit.vue';
@@ -60,22 +93,39 @@
 
 	export default {
 		components: {
+			HIcon,
 			KonvaEdit,
 			Dialog,
 			DialogPanel,
 			DialogTitle,
 			DialogDescription,
+			Listbox,
+			ListboxButton,
+			ListboxOptions,
+			ListboxOption,
 		},
 		data() {
 			return {
 				error_message: "",
 				cam_stream_subscription: null,
 				frame_url_element: null,
+				selected_cam: null,
+				available_cams: [],
 			}
 		},
 		async mounted() {
-			await this.loadOverlaySettings();
 			const conn = await getCONN();
+			conn.request("cam_streaming.get_video_nodes", "", { timeout: 1000 }).then((response) => {
+				response = response.string()
+				console.log("Got cam video nodes:", response)
+				response = JSON.parse(response)
+				this.available_cams = response
+				this.selected_cam = this.available_cams[0]
+			}).catch((err) => {
+				console.error("Overlay error:", err)
+			})
+
+			await this.loadOverlaySettings();
 			// Subscribe to cam stream
 			this.cam_stream_subscription = conn.subscribe("cam_streaming.stream_frame.0", {
 				callback: (err, msg) => {
@@ -130,7 +180,7 @@
 					console.error("Overlay error:", err)
 				})
 
-				let message = JSON.stringify({ "stream": "cam1" });
+				let message = JSON.stringify({ "stream": this.selected_cam });
 				conn.request("cam_streaming.subscribe_cam_stream", message, { timeout: 1000 }).then((response) => {
 					response = response.string()
 					console.log("Got subscribe_cam_stream (raw):", response)
@@ -193,6 +243,11 @@
 					}
 				};
 				reader.readAsText(file);
+			}
+		},
+		watch: {
+			async selected_cam(new_cam, old_cam) {
+				await this.loadOverlaySettings();
 			}
 		}
 	}

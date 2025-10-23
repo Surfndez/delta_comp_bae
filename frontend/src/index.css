@@ -78,7 +78,7 @@ input {
 }
 
 .listbox {
-	@apply place-self-end;
+	/* @apply place-self-end; */
 }
 
 .listbox ul {

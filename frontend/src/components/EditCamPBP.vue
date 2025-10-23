@@ -5,13 +5,62 @@
 			<h1 class="mt-0 ml-2">Edit Cam PBP</h1>
 		</div>
 		<p class="mt-2">Here you can edit the PBP (picture by picture) settings.</p>
-				<div class="mb-2">
-					<button @click="loadPBPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Load from device</button>
-					<button @click="savePBPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Save to device</button>
-					<button @click="exportPBPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Export to Laptop</button>
-					<button @click="importPBPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Import from Laptop</button>
-				</div>
-		<KonvaEdit konva_task="pbp" ref="konva_edit" />
+
+		<h2>PBP Settings Management</h2>
+		<div class="mb-2">
+			<button @click="loadPBPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Load from device</button>
+			<button @click="savePBPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Save to device</button>
+			<button @click="exportPBPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Export to Laptop</button>
+			<button @click="importPBPSettings" class="mt-2 mr-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Import from Laptop</button>
+		</div>
+
+
+		<h2>Camera Selection</h2>
+		<div class="grid grid-cols-2 gap-y-2 w-fit">
+			<p class="self-center">Upper Camera</p>
+			<div class="listbox">
+				<Listbox v-model="main_camera">
+					<ListboxButton class="button relative ui-open:rounded-bl-none ui-open:bg-none ui-open:bg-btn_dark">
+						<span class="flex">
+							{{ main_camera }}
+							<HIcon name="ChevronUpDownIcon" class="h-5 w-5" aria-hidden="true"/>
+						</span>
+					</ListboxButton>
+					<ListboxOptions v-slot="{ active, selected }" class="z-20 rounded-tl-none absolute overflow-auto rounded-md">
+						<ListboxOption
+							v-for="cam in available_cams"
+							:value="cam"
+							:key="cam"
+						>
+							{{ cam }}
+						</ListboxOption>
+					</ListboxOptions>
+				</Listbox>
+			</div>
+			<p class="self-center">Lower Camera</p>
+			<div class="listbox">
+				<Listbox v-model="sub_camera">
+					<ListboxButton class="button relative ui-open:rounded-bl-none ui-open:bg-none ui-open:bg-btn_dark">
+						<span class="flex">
+							{{ sub_camera }}
+							<HIcon name="ChevronUpDownIcon" class="h-5 w-5" aria-hidden="true"/>
+						</span>
+					</ListboxButton>
+					<ListboxOptions v-slot="{ active, selected }" class="z-20 rounded-tl-none absolute overflow-auto rounded-md">
+						<ListboxOption
+							v-for="cam in available_cams"
+							:value="cam"
+							:key="cam"
+						>
+							{{ cam }}
+						</ListboxOption>
+					</ListboxOptions>
+				</Listbox>
+			</div>
+		</div>
+
+
+		<KonvaEdit class="mt-2" konva_task="pbp" ref="konva_edit" />
 
 		<Dialog :open="error_message!=''" class="relative z-50">
 			<div class="fixed inset-0 flex w-screen items-center justify-center p-4 bg-black/50">
@@ -47,6 +96,10 @@
 		DialogPanel,
 		DialogTitle,
 		DialogDescription,
+		Listbox,
+		ListboxButton,
+		ListboxOptions,
+		ListboxOption,
 		Switch,
 	} from '@headlessui/vue';
 	import KonvaEdit from '@/components/KonvaEdit.vue';
@@ -60,16 +113,36 @@
 			DialogPanel,
 			DialogTitle,
 			DialogDescription,
+			Listbox,
+			ListboxButton,
+			ListboxOptions,
+			ListboxOption,
+			HIcon,
 		},
 		data() {
 			return {
 				error_message: "",
 				frame_url_element: null,
+				main_camera: null,
+				sub_camera: null,
+				available_cams: [],
 			}
 		},
 		async mounted () {
-			await this.loadPBPSettings();
 			const conn = await getCONN();
+			conn.request("cam_streaming.get_video_nodes", "", { timeout: 1000 }).then((response) => {
+				response = response.string()
+				console.log("Got cam video nodes:", response)
+				response = JSON.parse(response)
+				this.available_cams = response
+				this.main_camera = this.available_cams[0]
+				this.sub_camera = this.available_cams[1]
+			}).catch((err) => {
+				console.error("Overlay error:", err)
+			})
+
+
+			await this.loadPBPSettings();
 			// Subscribe to cam stream
 			this.cam_stream_subscription = conn.subscribe("cam_streaming.stream_frame.0", {
 				callback: (err, msg) => {
@@ -118,6 +191,8 @@
 					console.log("Got cam PBP settings:", response)
 					response = JSON.parse(response)
 					this.$refs.konva_edit.pbp_positions = response
+					this.main_camera = response.main_cam
+					this.sub_camera = response.sub_cam
 				}).catch((err) => {
 					console.error("PBP error:", err)
 				})
@@ -184,6 +259,14 @@
 					}
 				};
 				reader.readAsText(file);
+			}
+		},
+		watch: {
+			async main_camera(new_cam, old_cam) {
+				this.$refs.konva_edit.pbp_positions.main_cam = new_cam;
+			},
+			async sub_camera(new_cam, old_cam) {
+				this.$refs.konva_edit.pbp_positions.sub_cam = new_cam;
 			}
 		}
 	}

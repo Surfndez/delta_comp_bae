@@ -25,6 +25,7 @@ import numpy as np
 
 from overlay_generation import generate_recording_overlays_and_feed_to_alternating_frame_store
 from video_recording import VideoRecorder
+from settings import VIDEO_NODES, CAM_STREAMS, AVAILABLE_CAM_STREAMS
 
 import sys
 sys.setswitchinterval(0.001)
@@ -43,27 +44,22 @@ logger.addHandler(console_handler)
 
 # global controls
 TERMINATE = threading.Event()
-VIDEO_NODES = [
-	"/dev/video1",
-	"/dev/video2",
-]
-CAM_STREAMS = [
-	"cam0",
-	"cam1",
-	"pip",
-	"pbp",
-]
+
 current_web_stream = "none"
 current_pip_settings = {
 	"x": 50,
 	"y": 50,
 	"width": 320,
 	"height": 180,
+	"main_cam": VIDEO_NODES[0],
+	"sub_cam": VIDEO_NODES[1],
 }
 current_pbp_settings = {
 	"y_top": 50,
 	"height_top": 320,
 	"y_bottom": 25,
+	"main_cam": VIDEO_NODES[0],
+	"sub_cam": VIDEO_NODES[1],
 }
 temporary_web_settings = {
 }
@@ -144,7 +140,7 @@ def capture_frames(video_node, frame_store):
 	cam_index = VIDEO_NODES.index(video_node)
 	#gst_command = f"v4l2src device={video_node} ! image/jpeg,format=MJPG,width=1280,height=720 ! jpegdec ! \
 	#	videoconvert ! video/x-raw,format=BGR ! appsink max-buffers=1 drop=True"
-	gst_command = f"v4l2src device={video_node} ! \
+	gst_command = f"v4l2src device=/dev/{video_node} ! \
 		video/x-raw,format=NV12 ! videoconvert ! \
 		video/x-raw,format=BGR ! appsink max-buffers=1 drop=True"
 	cap = cv2.VideoCapture(gst_command, cv2.CAP_GSTREAMER)
@@ -197,10 +193,9 @@ async def async_send_frames(driver_frame, recording_mask, recording_mask_inverse
 	encoding = 0
 	sending = 0
 	stream = cp.cuda.Stream()
+	max_fps = 25
 	async with NatsBroker(drain_timeout=10, flush_timeout=10, pending_size=1000) as broker:
-		# even = True
 		while not TERMINATE.is_set():
-			fps += 1
 			new_second = int(time.time())
 			if new_second != second:
 				second = new_second
@@ -219,6 +214,9 @@ async def async_send_frames(driver_frame, recording_mask, recording_mask_inverse
 				if not driver_frame.condition.wait(timeout=1):
 					continue
 			idle_time += time.time() - start
+			if fps >= max_fps:
+				continue
+			fps += 1
 			cam_id = 0
 		#	even = not even
 		#	if not even:
@@ -333,19 +331,16 @@ def main():  # noqa: PLR0912, PLR0915
 	logger.info("Starting the application...")
 
 	# Initialize video capture for multiple cameras
-	camera_ids = [
-		0,
-		1,
-	]
 	frame_stores = []
-	for camera_id, video_node in zip(camera_ids, VIDEO_NODES):
-		logger.info(f"Initializing camera {camera_id} with node: {video_node}")
+	for video_node in VIDEO_NODES:
+		cam_index = VIDEO_NODES.index(video_node)
+		logger.info(f"Initializing camera {cam_index} with node: {video_node}")
 		frame_store = AlternatingFrameStore((720, 1280, 3))
 		frame_stores.append(frame_store)
 		threading.Thread(
 			target=capture_frames,
 			args=(video_node, frame_store),
-			name=f"CameraThread-{camera_id}",
+			name=f"CameraThread-{cam_index}",
 		).start()
 
 	# Initialize the state for main processing loop
@@ -400,18 +395,16 @@ def main():  # noqa: PLR0912, PLR0915
 	while not TERMINATE.is_set():
 		idle_start = time.time()
 		match current_web_stream:
-			case "cam0":
-				sync_store = frame_stores[0]
-			case "cam1":
-				sync_store = frame_stores[1]
 			case "pip":
 				sync_store = frame_stores[0]
 			case "pbp":
 				sync_store = frame_stores[0]
-			case _:
-				logger.info("No cam stream selected")
-				time.sleep(0.5)
-				continue
+			case video_node:
+				if not video_node in VIDEO_NODES:
+					logger.info("No valid cam stream selected")
+					time.sleep(0.5)
+					continue
+				sync_store = frame_stores[VIDEO_NODES.index(video_node)]
 		#if not sync_event.wait(timeout=1):
 		#	logger.warning("Timeout waiting for sync frame in main loop")
 		#	continue
@@ -429,6 +422,7 @@ def main():  # noqa: PLR0912, PLR0915
 	#				logger.warning("Timeout waiting for sync frame in main loop")
 	#				continue
 		if not sync_store.wait_for_new_frame(last_frame):
+			logger.info("Timeout waiting for sync frame in main loop")
 			continue
 		last_frame = sync_store.count
 		event_received = time.perf_counter()
@@ -436,33 +430,48 @@ def main():  # noqa: PLR0912, PLR0915
 		idle_time += time.time() - idle_start
 
 		with processing_stream:
-			first_frame = frame_stores[0].get_latest_frame()
-			second_frame = frame_stores[1].get_latest_frame()
+			frames = [store.get_latest_frame() for store in frame_stores]
 
-			# build the pbp frame
-			h_max, w, _ = second_frame.shape
-			settings = current_pbp_settings
-			y_top = settings["y_top"]
-			h = settings["height_top"]
-			y_bottom = settings["y_bottom"]
-			pbp_frame[0 : h, 0 : w, :] = second_frame[y_top : h+y_top, 0 : w, :]
-			# get the bottom half of the combined frame
-			ho = h + y_bottom
-			pbp_frame[h : h_max, 0 : w, :] = first_frame[y_bottom : y_bottom + (h_max-h), 0:w, :]
+			if current_web_stream == "pip" and temporary_web_settings:
+				pip_settings = temporary_web_settings
+			else:
+				pip_settings = current_pip_settings
+			if current_web_stream == "pbp" and temporary_web_settings:
+				pbp_settings = temporary_web_settings
+			else:
+				pbp_settings = current_pbp_settings
+
+			try:
+				# build the pbp frame
+				first_frame = frames[VIDEO_NODES.index(pbp_settings["main_cam"])]
+				second_frame = frames[VIDEO_NODES.index(pbp_settings["sub_cam"])]
+
+				h_max, w, _ = second_frame.shape
+				y_top = pbp_settings["y_top"]
+				h = pbp_settings["height_top"]
+				y_bottom = pbp_settings["y_bottom"]
+				pbp_frame[0 : h, 0 : w, :] = first_frame[y_top : h+y_top, 0 : w, :]
+				# get the bottom half of the combined frame
+				ho = h + y_bottom
+				pbp_frame[h : h_max, 0 : w, :] = second_frame[y_bottom : y_bottom + (h_max-h), 0:w, :]
+			except KeyError:
+				logger.error("Failed to load pbp settings")
+			except ValueError:
+				# will occur if the current_pbp_settings change during assignment
+				pass
 
 
 			# build the pip frame
+			first_frame = frames[VIDEO_NODES.index(pip_settings["main_cam"])]
+			second_frame = frames[VIDEO_NODES.index(pip_settings["sub_cam"])]
+
 			h, w, _ = second_frame.shape
-			if current_web_stream == "pip" and temporary_web_settings:
-				settings = temporary_web_settings
-			else:
-				settings = current_pip_settings
 			try:
-				pip_h = settings["height"]
-				pip_w = settings["width"]
+				pip_h = pip_settings["height"]
+				pip_w = pip_settings["width"]
 				# x and y are swapped because the frames are in (height, width) format
-				x = settings["y"]
-				y = settings["x"]
+				x = pip_settings["y"]
+				y = pip_settings["x"]
 			except KeyError:
 				logger.error("Failed to load pip settings")
 			pip_frame[0:h, 0:w, :] = first_frame[0:h, 0:w, :]
@@ -485,16 +494,16 @@ def main():  # noqa: PLR0912, PLR0915
 
 		show_frame = True
 		match current_web_stream:
-			case "cam0":
-				cp.copyto(frame, first_frame)
-			case "cam1":
-				cp.copyto(frame, second_frame)
 			case "pip":
 				cp.copyto(frame, pip_frame)
 			case "pbp":
 				cp.copyto(frame, pbp_frame)
 			case _:
-				show_frame = None
+				if not current_web_stream in VIDEO_NODES:
+					show_frame = None
+				else:
+					cam_index = VIDEO_NODES.index(current_web_stream)
+					cp.copyto(frame, frames[cam_index])
 
 		if show_frame:
 			driver_frame.store_frame(frame)

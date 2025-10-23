@@ -11,6 +11,9 @@ from faststream.nats.fastapi import Logger, NatsRouter
 from pydantic import BaseModel, Field
 
 from api.helpers import ExceptionMiddleware, SuccessResponse
+from settings import VIDEO_NODES, CAM_STREAMS, AVAILABLE_CAM_STREAMS
+
+
 
 logger = logging.getLogger(__name__)
 
@@ -18,8 +21,21 @@ router = NatsRouter(include_in_schema=True, name="Cam Settings", middlewares=[Ex
 
 
 # defailt cam settings as starting values:
-pip_settings = {"x": 50, "y": 50, "width": 320, "height": 180}
-pbp_settings = {"y_top": 50, "height_top": 320, "y_bottom": 25}
+pip_settings = {
+	"x": 50,
+	"y": 50,
+	"width": 320,
+	"height": 180,
+	"main_cam": VIDEO_NODES[0],
+	"sub_cam": VIDEO_NODES[1],
+}
+pbp_settings = {
+	"y_top": 50,
+	"height_top": 320,
+	"y_bottom": 25,
+	"main_cam": VIDEO_NODES[0],
+	"sub_cam": VIDEO_NODES[1],
+}
 cam_overlay = []
 temporary_settings = {}
 
@@ -75,6 +91,8 @@ class CamPBPSettings(BaseModel):
 	y_top: int = Field(examples=[50])
 	height_top: int = Field(examples=[320])
 	y_bottom: int = Field(examples=[25])
+	main_cam: Literal[tuple([e for e in AVAILABLE_CAM_STREAMS])]
+	sub_cam: Literal[tuple([e for e in AVAILABLE_CAM_STREAMS])]
 
 
 class CamPIPSettings(BaseModel):
@@ -84,6 +102,8 @@ class CamPIPSettings(BaseModel):
 	y: int = Field(examples=[50])
 	width: int = Field(examples=[320])
 	height: int = Field(examples=[180])
+	main_cam: Literal[tuple([e for e in AVAILABLE_CAM_STREAMS])]
+	sub_cam: Literal[tuple([e for e in AVAILABLE_CAM_STREAMS])]
 
 
 @router.subscriber("cam_settings.set_cam_overlay")
