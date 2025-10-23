@@ -71,6 +71,7 @@
 				cam_stream_subscription: null,
 				current_second: 0,
 				fps: 0,
+				frame_url_element: null,
 			}
 		},
 		async mounted() {
@@ -87,7 +88,6 @@
 					let data = msg.string()
 					data = JSON.parse(data)
 					//console.log("Decoded cam data:", data)
-					let frame = "data:image/jpeg;base64," + data["frame"]
 					this.fps += 1
 					let now = Math.floor(Date.now() / 1000)
 					if (now != this.current_second) {
@@ -96,10 +96,17 @@
 						console.log(this.$refs.konva_edit)
 						this.fps = 0
 					}
+					if (this.frame_url_element != null) {
+						URL.revokeObjectURL(this.frame_url_element)
+					} else {
+						console.log("No previous frame URL to revoke")
+					}
+					let blob = this.base64ToBlob(data["frame"], "image/jpeg")
+					this.frame_url_element = URL.createObjectURL(blob)
 					if (!this.$refs.konva_edit) {
 						return
 					}
-					this.$refs.konva_edit.imageObj.src = frame
+					this.$refs.konva_edit.imageObj.src = this.frame_url_element
 				},
 			})
 
@@ -134,13 +141,23 @@
 				}
 			})().then()*/
 		},
-		deforeUnmount() {
-			if (this.cam_stream_subscription) {
+		beforeUnmount() {
+			if (this.cam_stream_subscription != null) {
+				console.log("Unsubscribing from cam stream")
 				this.cam_stream_subscription.unsubscribe()
 				this.cam_stream_subscription = null
 			}
 		},
 		methods: {
+			base64ToBlob(base64, mime) {
+				const byteChars = atob(base64);
+				const byteNumbers = new Array(byteChars.length);
+				for (let i = 0; i < byteChars.length; i++) {
+					byteNumbers[i] = byteChars.charCodeAt(i);
+				}
+				const byteArray = new Uint8Array(byteNumbers);
+				return new Blob([byteArray], {type: mime});
+			},
 			async loadPIPSettings() {
 				const conn = await getCONN();
 				conn.request("cam_settings.get_cam_pip_settings", "", { timeout: 1000 }).then((response) => {

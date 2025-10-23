@@ -21,6 +21,7 @@ router = NatsRouter(include_in_schema=True, name="Cam Settings", middlewares=[Ex
 pip_settings = {"x": 50, "y": 50, "width": 320, "height": 180}
 pbp_settings = {"y_top": 50, "height_top": 320, "y_bottom": 25}
 cam_overlay = []
+temporary_settings = {}
 
 
 class CamId(BaseModel):
@@ -222,3 +223,36 @@ async def validate_pbp_settings(message: CamPBPSettings, logger: Logger) -> Succ
 	return-schema: SuccessResponse
 	"""
 	return {"success": True}
+
+
+@router.subscriber("cam_settings.set_temporary_settings")
+@router.publisher(
+	"success_response",
+	schema=SuccessResponse,
+)
+async def set_temporary_settings(message: dict, logger: Logger) -> SuccessResponse:
+	"""
+	Receive temporary settings and respond with a success or error message.
+
+	return-schema: SuccessResponse
+	"""
+	global temporary_settings
+	logger.info("Saving temporary settings")
+	temporary_settings = message
+	return {"success": True}
+
+
+@router.subscriber("cam_settings.get_temporary_settings")
+@router.publisher(
+	"temporary_settings",
+	schema=dict,
+)
+async def get_temporary_settings(logger: Logger) -> dict:
+	"""
+	Respond with the current temporary settings.
+
+	return-schema: dict
+	"""
+	logger.info("Getting temporary settings")
+	return temporary_settings
+

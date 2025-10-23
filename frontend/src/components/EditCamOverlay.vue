@@ -70,6 +70,7 @@
 			return {
 				error_message: "",
 				cam_stream_subscription: null,
+				frame_url_element: null,
 			}
 		},
 		async mounted() {
@@ -86,22 +87,38 @@
 					let data = msg.string()
 					data = JSON.parse(data)
 					//console.log("Decoded cam data:", data)
-					let frame = "data:image/jpeg;base64," + data["frame"]
+					//let frame = "data:image/jpeg;base64," + data["frame"]
+					if (this.frame_url_element != null) {
+						URL.revokeObjectURL(this.frame_url_element)
+					} else {
+						console.log("No previous frame URL to revoke")
+					}
+					let blob = this.base64ToBlob(data["frame"], "image/jpeg")
+					this.frame_url_element = URL.createObjectURL(blob)
 					if (!this.$refs.konva_edit) {
 						return
 					}
-					this.$refs.konva_edit.imageObj.src = frame
+					this.$refs.konva_edit.imageObj.src = this.frame_url_element
 					//console.log(window.imageObj)
 				},
 			})
 		},
-		deforeUnmount() {
-			if (this.cam_stream_subscription) {
+		beforeUnmount() {
+			if (this.cam_stream_subscription != null) {
 				this.cam_stream_subscription.unsubscribe()
 				this.cam_stream_subscription = null
 			}
 		},
 		methods: {
+			base64ToBlob(base64, mime) {
+				const byteChars = atob(base64);
+				const byteNumbers = new Array(byteChars.length);
+				for (let i = 0; i < byteChars.length; i++) {
+					byteNumbers[i] = byteChars.charCodeAt(i);
+				}
+				const byteArray = new Uint8Array(byteNumbers);
+				return new Blob([byteArray], {type: mime});
+			},
 			async loadOverlaySettings() {
 				const conn = await getCONN();
 				conn.request("cam_settings.get_cam_overlay", "", { timeout: 1000 }).then((response) => {

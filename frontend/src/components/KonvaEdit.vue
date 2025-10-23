@@ -66,11 +66,11 @@
 
         <!-- Elements for pbp mode -->
         <v-image v-if="konva_task == 'pbp'"
-          :crop="{ x: 0, y: pbp_positions.y_top, width: configKonva.width, height: pbp_positions.height_top }"
-          :config="{ x: 0, y: 0, width: configKonva.width, height: pbp_positions.height_top, image: imageObj, cursor: 'grab' }" />
+          :crop="{ x: 0, y: 0, width: configKonva.width, height: configKonva.height }"
+          :config="{ x: 0, y: 0, width: configKonva.width, height: configKonva.height, image: imageObj, cursor: 'grab' }" />
         <v-image v-if="konva_task == 'pbp'"
           :crop="{ x: 0, y: pbp_positions.y_bottom, width: configKonva.width, height: configKonva.height - pbp_positions.height_top }"
-          :config="{ x: 0, y: pbp_positions.height_top, width: configKonva.width, height: configKonva.height - pbp_positions.height_top, image: imageObj, cursor: 'grab' }" />
+          :config="{ x: 0, y: pbp_positions.height_top, width: configKonva.width, height: configKonva.height - pbp_positions.height_top, cursor: 'grab' }" />
         <!-- Draggable split arrow for pbp mode (vertical only) -->
         <!-- arrow positioned at (0, height_top) with local points at y=0 to avoid double movement -->
         <v-arrow v-if="konva_task == 'pbp'" :config="{
@@ -113,6 +113,8 @@
   import HIcon from '@/components/HIcon.vue';
   import strasseImg from '@/assets/strasse_720p.jpeg';
   import { Switch } from '@headlessui/vue';
+
+  import getCONN from '@/nats_connection.js';
 
   export default {
     components: { HIcon, Switch },
@@ -646,7 +648,7 @@
       };
       this.imageObj = img
       //window.imageObj = this.imageObj
-      console.log(img);
+      //console.log(img);
     },
     watch: {
       snapToGrid(val) {
@@ -658,7 +660,20 @@
             if (this.$refs.textInputRef) this.$refs.textInputRef.focus();
           }, 0);
         }
-      }
+      },
+      pip_position: {
+        async handler(newVal) {
+          const conn = await getCONN();
+          let settings = JSON.stringify(newVal);
+          conn.request("cam_settings.set_temporary_settings", settings, { timeout: 1000 }).then((response) => {
+            console.log("Saved temporary settings:", response.string())
+          }).catch((err) => {
+            console.error("Temporary settings error:", err)
+          })
+          return;
+        },
+        deep: true
+      },
     }
   };
 </script>

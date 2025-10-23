@@ -24,6 +24,10 @@ import cv2
 import numpy as np
 
 from overlay_generation import generate_recording_overlays_and_feed_to_alternating_frame_store
+from video_recording import VideoRecorder
+
+import sys
+sys.setswitchinterval(0.001)
 
 # logging setup
 logger = logging.getLogger()
@@ -40,7 +44,7 @@ logger.addHandler(console_handler)
 # global controls
 TERMINATE = threading.Event()
 VIDEO_NODES = [
-	"/dev/video0",
+	"/dev/video1",
 	"/dev/video2",
 ]
 CAM_STREAMS = [
@@ -49,13 +53,21 @@ CAM_STREAMS = [
 	"pip",
 	"pbp",
 ]
-current_cam_stream = "none"
+current_web_stream = "none"
 current_pip_settings = {
 	"x": 50,
 	"y": 50,
 	"width": 320,
 	"height": 180,
 }
+current_pbp_settings = {
+	"y_top": 50,
+	"height_top": 320,
+	"y_bottom": 25,
+}
+temporary_web_settings = {
+}
+frame_display_delay = 0
 
 
 # overlay loading and preprocessing
@@ -85,7 +97,9 @@ class AlternatingFrameStore:
 		self.slot_b = cp.zeros(self.size, dtype=cp.uint8)
 		self.slot_a_active = cp.array(True, dtype=cp.bool_)
 		self.stream = cp.cuda.Stream()
-		self.event = threading.Event()
+		self.event_generated = 0
+		self.condition = threading.Condition()
+		self.count = 0
 
 	def store_frame(self, frame):
 		"""
@@ -99,7 +113,10 @@ class AlternatingFrameStore:
 				cp.copyto(self.slot_b, frame)
 				self.slot_a_active = False
 		self.stream.synchronize()
-		self.event.set()
+		self.event_generated = time.perf_counter()
+		self.count = (self.count + 1) % 256
+		with self.condition:
+			self.condition.notify_all()
 
 	def get_latest_frame(self):
 		"""
@@ -109,6 +126,15 @@ class AlternatingFrameStore:
 			return self.slot_a
 		else:
 			return self.slot_b
+	
+	def wait_for_new_frame(self, last_frame=None, timeout=1):
+		"""
+		Wait for a new frame to be stored.
+		"""
+		if last_frame != None and self.count != last_frame:
+			return True
+		with self.condition:
+			return self.condition.wait(timeout=timeout)
 
 
 def capture_frames(video_node, frame_store):
@@ -116,23 +142,32 @@ def capture_frames(video_node, frame_store):
 	Capture frames from the video node and put them in the AlternatingFrameStore.
 	"""
 	cam_index = VIDEO_NODES.index(video_node)
-	gst_command = f"v4l2src device={video_node} ! image/jpeg,format=MJPG,width=1280,height=720 ! jpegdec ! \
-		videoconvert ! video/x-raw,format=BGR ! appsink max-buffers=1 drop=True"
+	#gst_command = f"v4l2src device={video_node} ! image/jpeg,format=MJPG,width=1280,height=720 ! jpegdec ! \
+	#	videoconvert ! video/x-raw,format=BGR ! appsink max-buffers=1 drop=True"
+	gst_command = f"v4l2src device={video_node} ! \
+		video/x-raw,format=NV12 ! videoconvert ! \
+		video/x-raw,format=BGR ! appsink max-buffers=1 drop=True"
 	cap = cv2.VideoCapture(gst_command, cv2.CAP_GSTREAMER)
 	cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 	current_second = 0
+	capturing_time = 0
+	processing_time = 0
 	fps = 0
 	while not TERMINATE.is_set():
 		if int(time.time()) != current_second:
 			current_second = int(time.time())
-			logger.info(f"FPS {cam_index}: {fps}")
+			logger.info(f"FPS {cam_index}: {fps}, capturing_time: {capturing_time:.4f}s, processing_time: {processing_time:.4f}s")
 			fps = 0
+			capturing_time = 0
+			processing_time = 0
+		start = time.time()
 		ret, numpyframe = cap.read()
+		capturing_time += time.time() - start
 		fps += 1
 		if not ret:
 			logger.error("Failed to capture frame from camera.")
 			continue
-
+		start = time.time()
 		try:
 			with frame_store.stream:
 				frame = cp.asarray(numpyframe)
@@ -143,6 +178,7 @@ def capture_frames(video_node, frame_store):
 			frame_store.store_frame(frame)
 		except Exception as e:
 			logger.error(f"Error in overlay processing: {e}")
+		processing_time = time.time() - start
 
 	logger.info(f"Terminating capture thread for {video_node}")
 	cap.release()
@@ -162,15 +198,16 @@ async def async_send_frames(driver_frame, recording_mask, recording_mask_inverse
 	sending = 0
 	stream = cp.cuda.Stream()
 	async with NatsBroker(drain_timeout=10, flush_timeout=10, pending_size=1000) as broker:
+		# even = True
 		while not TERMINATE.is_set():
 			fps += 1
 			new_second = int(time.time())
 			if new_second != second:
 				second = new_second
-				logger.info(
-					f"Frame sending thread FPS display: {fps}, msg length: {length}, \
-					encoding time: {encoding:.4f}s, sending time: {sending:.4f}s, idle time: {idle_time:.4f}s",
-				)
+				logger.info((
+					f"Frame sending thread FPS display: {fps}, msg length: {length}, "
+					f"encoding time: {encoding:.4f}s, sending time: {sending:.4f}s, idle time: {idle_time:.4f}s"
+				))
 				fps = 0
 				length = 0
 				encoding = 0
@@ -178,11 +215,14 @@ async def async_send_frames(driver_frame, recording_mask, recording_mask_inverse
 				idle_time = 0
 			# logger.info("Sending frames")
 			start = time.time()
-			if not driver_frame.event.wait(timeout=3):
-				continue
-			driver_frame.event.clear()
+			with driver_frame.condition:
+				if not driver_frame.condition.wait(timeout=1):
+					continue
 			idle_time += time.time() - start
 			cam_id = 0
+		#	even = not even
+		#	if not even:
+		#		continue
 			with stream:
 				frame = driver_frame.get_latest_frame()
 				mask = recording_mask.get_latest_frame()
@@ -217,7 +257,7 @@ async def async_subscribe_settings():
 	"""
 	Asynchronously subscribe to settings updates from the NATS broker.
 	"""
-	global current_cam_stream, current_pip_settings
+	global current_web_stream, current_pip_settings, temporary_web_settings, current_pbp_settings
 	logger.info("Starting subscribe settings thread")
 	async with NatsBroker() as broker:
 		while True:
@@ -225,15 +265,27 @@ async def async_subscribe_settings():
 			# request cam stream going to the web interface
 			erg = await broker.request("", "cam_streaming.get_current_cam_stream")
 			erg = erg.raw_message.data.decode()
-			if erg != current_cam_stream:
+			if erg != current_web_stream:
 				logger.info(f"Received new current cam stream: {erg}")
-				current_cam_stream = erg
+				current_web_stream = erg
 
 			# request pip settings
 			erg = await broker.request("", "cam_settings.get_cam_pip_settings")
 			erg = erg.raw_message.data.decode()
 			erg = json.loads(erg)
 			current_pip_settings = erg
+
+			# request pbp settings
+			erg = await broker.request("", "cam_settings.get_cam_pbp_settings")
+			erg = erg.raw_message.data.decode()
+			erg = json.loads(erg)
+			current_pbp_settings = erg
+
+			# request temporary settings
+			erg = await broker.request("", "cam_settings.get_temporary_settings")
+			erg = erg.raw_message.data.decode()
+			erg = json.loads(erg)
+			temporary_web_settings = erg
 
 
 def deasync_get_subscribe_settings(*args, **kwargs):
@@ -247,21 +299,26 @@ def display_driver_frame(driver_frame, recording_mask, recording_mask_inverse):
 	"""
 	Live display the frames from the driver_frame store in a window.
 	"""
+	global frame_display_delay
 	time.sleep(1)
+	stream = cp.cuda.Stream()
+	last_frame = -1
 	while not TERMINATE.is_set():
-		erg = driver_frame.event.wait(timeout=3)
-		if not erg:
-			logger.warning("Timeout waiting for frame")
-			time.sleep(0.5)
+		if not driver_frame.wait_for_new_frame(last_frame):
 			continue
-		driver_frame.event.clear()
+		last_frame = driver_frame.count
 		frame = driver_frame.get_latest_frame()
 		mask = recording_mask.get_latest_frame()
 		inverse_mask = recording_mask_inverse.get_latest_frame()
-		frame = frame * inverse_mask
-		frame = frame + mask
+		with stream:
+			frame = frame * inverse_mask + mask
+		stream.synchronize()
 		frame = cp.asnumpy(frame)
 		cv2.imshow("Driver Window^2", frame)
+		if frame_display_delay:
+			delay = time.perf_counter() - frame_display_delay
+			logger.info(f"Frame display delay: {delay:.4f}s")
+			frame_display_delay = 0
 		if cv2.waitKey(1) & 0xFF == ord("q"):
 			break
 	TERMINATE.set()
@@ -272,12 +329,13 @@ def main():  # noqa: PLR0912, PLR0915
 	"""
 	Main function to setup and start the application.
 	"""
+	global frame_display_delay
 	logger.info("Starting the application...")
 
 	# Initialize video capture for multiple cameras
 	camera_ids = [
 		0,
-		2,
+		1,
 	]
 	frame_stores = []
 	for camera_id, video_node in zip(camera_ids, VIDEO_NODES):
@@ -321,54 +379,92 @@ def main():  # noqa: PLR0912, PLR0915
 		name="RecordingOverlay",
 		daemon=True,
 	).start()
+	dirver_display_recorder = VideoRecorder("driver_display.mp4", driver_frame, recording_mask, recording_mask_inverse)
+	threading.Thread(
+		target=dirver_display_recorder.start_recording,
+		args=(TERMINATE,),
+		name="DriverDisplayRecorder",
+	).start()
 
 	# Main processing loop
 	processing_stream = cp.cuda.Stream()
 	idle_time = 0
 	cuda_sync_time = 0
 	current_second = 0
+	event_delay = 0
 	fps = 0
-	frame_stores[0].event.clear()
-	frame_stores[1].event.clear()
+	frame_processing_time = 0
+	max_frame_processing_time = 0
+	last_frame = 255
+	frame = cp.zeros((720, 1280, 3), dtype=cp.uint8)
 	while not TERMINATE.is_set():
 		idle_start = time.time()
-		match current_cam_stream:
+		match current_web_stream:
 			case "cam0":
-				sync_event = frame_stores[0].event
+				sync_store = frame_stores[0]
 			case "cam1":
-				sync_event = frame_stores[1].event
+				sync_store = frame_stores[1]
 			case "pip":
-				sync_event = frame_stores[0].event
+				sync_store = frame_stores[0]
 			case "pbp":
-				sync_event = frame_stores[0].event
+				sync_store = frame_stores[0]
 			case _:
 				logger.info("No cam stream selected")
 				time.sleep(0.5)
 				continue
-		if not sync_event.wait(timeout=1):
-			logger.warning("Timeout waiting for sync frame in main loop")
+		#if not sync_event.wait(timeout=1):
+		#	logger.warning("Timeout waiting for sync frame in main loop")
+		#	continue
+	#	with sync_store.condition:
+	#		erg = sync_store.condition.wait(timeout=3)
+	#		if not erg:
+	#			logger.warning("Timeout waiting for sync frame in main loop")
+	#			continue
+	#	if sync_store.count == last_frame:
+	#		with sync_store.condition:
+	#			erg = sync_store.condition.wait(timeout=1)
+	#			if not erg:
+	#				if TERMINATE.is_set():
+	#					break
+	#				logger.warning("Timeout waiting for sync frame in main loop")
+	#				continue
+		if not sync_store.wait_for_new_frame(last_frame):
 			continue
+		last_frame = sync_store.count
+		event_received = time.perf_counter()
+		event_delay += event_received - sync_store.event_generated
 		idle_time += time.time() - idle_start
-		frame_stores[0].event.clear()
-		frame_stores[1].event.clear()
 
 		with processing_stream:
 			first_frame = frame_stores[0].get_latest_frame()
 			second_frame = frame_stores[1].get_latest_frame()
 
-			# get the top half of the combined frame
-			h, w, _ = second_frame.shape
-			pbp_frame[0 : h // 2, 0:w, :] = second_frame[0 : h // 2, 0:w, :]
+			# build the pbp frame
+			h_max, w, _ = second_frame.shape
+			settings = current_pbp_settings
+			y_top = settings["y_top"]
+			h = settings["height_top"]
+			y_bottom = settings["y_bottom"]
+			pbp_frame[0 : h, 0 : w, :] = second_frame[y_top : h+y_top, 0 : w, :]
 			# get the bottom half of the combined frame
-			pbp_frame[h // 2 : h, 0:w, :] = first_frame[h // 2 : h, 0:w, :]
+			ho = h + y_bottom
+			pbp_frame[h : h_max, 0 : w, :] = first_frame[y_bottom : y_bottom + (h_max-h), 0:w, :]
 
-			# overlay the second frame as a smaller picture in picture on the first frame
+
+			# build the pip frame
 			h, w, _ = second_frame.shape
-			pip_h = current_pip_settings["height"]
-			pip_w = current_pip_settings["width"]
-			# x and y are swapped because the frames are in (height, width) format
-			x = current_pip_settings["y"]
-			y = current_pip_settings["x"]
+			if current_web_stream == "pip" and temporary_web_settings:
+				settings = temporary_web_settings
+			else:
+				settings = current_pip_settings
+			try:
+				pip_h = settings["height"]
+				pip_w = settings["width"]
+				# x and y are swapped because the frames are in (height, width) format
+				x = settings["y"]
+				y = settings["x"]
+			except KeyError:
+				logger.error("Failed to load pip settings")
 			pip_frame[0:h, 0:w, :] = first_frame[0:h, 0:w, :]
 			# scale down the second frame with cp and place it in the top-left corner
 			try:
@@ -387,33 +483,45 @@ def main():  # noqa: PLR0912, PLR0915
 		processing_stream.synchronize()
 		cuda_sync_time += time.time() - start
 
-		match current_cam_stream:
+		show_frame = True
+		match current_web_stream:
 			case "cam0":
-				frame = first_frame
+				cp.copyto(frame, first_frame)
 			case "cam1":
-				frame = second_frame
+				cp.copyto(frame, second_frame)
 			case "pip":
-				frame = pip_frame
+				cp.copyto(frame, pip_frame)
 			case "pbp":
-				frame = pbp_frame
+				cp.copyto(frame, pbp_frame)
 			case _:
-				frame = None
+				show_frame = None
 
-		if frame is not None:
+		if show_frame:
 			driver_frame.store_frame(frame)
+		
+		proc_time = time.perf_counter() - event_received
+		frame_processing_time += proc_time
+		max_frame_processing_time = max(max_frame_processing_time, proc_time)
 
 		fps += 1
 		new_second = int(time.time())
 		if new_second != current_second:
+			frame_display_delay = sync_store.event_generated
 			current_second = new_second
-			logger.info(
-				f"Main loop statistics: FPS: {fps} idle time: {idle_time:.4f}s, \
-				cuda sync time: {cuda_sync_time:.4f}s",
-			)
-			logger.info(f"current_cam_stream: {current_cam_stream}")
+			logger.info((
+				f"Main loop statistics: FPS: {fps} idle time: {idle_time:.4f}s, "
+				f"cuda sync time: {cuda_sync_time:.4f}s "
+				f"frame_processing_time: {frame_processing_time:.4f}s, "
+				f"max_frame_processing_time: {max_frame_processing_time:.4f}s, "
+				f"event delay: {event_delay/fps:.6f}s/f"
+			))
+			logger.info(f"current_web_stream: {current_web_stream}")
 			fps = 0
 			idle_time = 0
 			cuda_sync_time = 0
+			event_delay = 0
+			frame_processing_time = 0
+			max_frame_processing_time = 0
 
 	logger.info("Stopping the application...")
 	# Release resources
