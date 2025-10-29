@@ -88,7 +88,7 @@
         <!-- Drawn objects -->
         <v-line v-for="(line, idx) in filteredLines" :key="'line-' + idx" :config="line"></v-line>
         <v-arrow v-for="(arrow, idx) in filteredArrows" :key="'arrow-' + idx" :config="arrow"></v-arrow>
-        <v-text v-for="(text, idx) in filteredTexts" :key="'text-' + idx" :config="{ ...text, draggable: mode === 'move', listening: true }" @dragend="(e) => handleTextDragEnd(e, text)"></v-text>
+        <v-text v-for="(text, idx) in filteredTexts" :key="'text-' + idx" :config="{ ...text, draggable: mode === 'move', listening: true }" @dragmove="(e) => handleTextDragMove(e, text)" @dragend="(e) => handleTextDragEnd(e, text)"></v-text>
         <!-- Handles for selected object -->
         <v-circle v-if="selectedObject && (selectedObject.type === 'line' || selectedObject.type === 'arrow')"
           :config="handleConfig('start')" @mousedown="(e) => handleHandleDown(e, 'start')"></v-circle>
@@ -161,6 +161,7 @@
         // pbp dragging state
         pbpDragging: null, // 'top' | 'bottom' | null
         _pbpDragStart: null,
+        cam: null,
       };
     },
     computed: {
@@ -373,6 +374,7 @@
             lineJoin: 'round',
             type: 'line',
             cursor: 'pointer',
+            opacity: 0,
           };
         } else if (this.mode === 'arrow') {
           this.currentLine = {
@@ -386,6 +388,7 @@
             lineJoin: 'round',
             type: 'arrow',
             cursor: 'pointer',
+            opacity: 0,
           };
         }
         if (this.currentLine) this.overlays.push(this.currentLine);
@@ -605,10 +608,11 @@
             y: this.textInputPos.y,
             text: this.textInput,
             fontSize: 20,
-            fill: 'black',
+            fill: '#000000',
             draggable: false,
             cursor: 'pointer',
             type: 'text',
+            opacity: 0,
           });
         }
         this.textInputVisible = false;
@@ -616,8 +620,33 @@
       },
       handleTextDragEnd(e, textObj) {
         const pos = e.target.position();
-        textObj.x = pos.x;
-        textObj.y = pos.y;
+        let [nx, ny] = [pos.x, pos.y];
+        if (this.snapToGrid) {
+          [nx, ny] = this.snap_coordinates(nx, ny);
+          // ensure node snaps to final position
+          e.target.position({ x: nx, y: ny });
+        }
+        textObj.x = nx;
+        textObj.y = ny;
+        if (this.selectedObject === textObj) {
+          this.selectedObject.x = nx;
+          this.selectedObject.y = ny;
+        }
+      },
+      handleTextDragMove(e, textObj) {
+        const pos = e.target.position();
+        let [nx, ny] = [pos.x, pos.y];
+        if (this.snapToGrid) {
+          [nx, ny] = this.snap_coordinates(nx, ny);
+          // update moving node to snapped position for visual consistency
+          e.target.position({ x: nx, y: ny });
+        }
+        textObj.x = nx;
+        textObj.y = ny;
+        if (this.selectedObject === textObj) {
+          this.selectedObject.x = nx;
+          this.selectedObject.y = ny;
+        }
       },
       onArrowLineColorChange(color) {
         if (!this.selectedObject) return;
@@ -688,6 +717,24 @@
         async handler(newVal) {
           const conn = await getCONN();
           let settings = JSON.stringify(newVal);
+          conn.request("cam_settings.set_temporary_settings", settings, { timeout: 1000 }).then((response) => {
+            console.log("Saved temporary settings:", response.string())
+          }).catch((err) => {
+            console.error("Temporary settings error:", err)
+          })
+          return;
+        },
+        deep: true
+      },
+      overlays_intern: {
+        async handler(newVal) {
+          const conn = await getCONN();
+          let settings = {};
+          settings[this.cam] = newVal;
+          if(this.cam == null || newVal.length == 0) {
+            settings = {};
+          }
+          settings = JSON.stringify(settings);
           conn.request("cam_settings.set_temporary_settings", settings, { timeout: 1000 }).then((response) => {
             console.log("Saved temporary settings:", response.string())
           }).catch((err) => {

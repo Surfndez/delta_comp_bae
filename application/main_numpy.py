@@ -23,7 +23,7 @@ import cupyx.scipy.ndimage
 import cv2
 import numpy as np
 
-from overlay_generation import generate_recording_overlays_and_feed_to_alternating_frame_store
+from overlay_generation import generate_recording_overlays_and_feed_to_alternating_frame_store, StaticOverlay, generate_annotation_overlay
 from video_recording import VideoRecorder
 from settings import VIDEO_NODES, CAM_STREAMS, AVAILABLE_CAM_STREAMS
 
@@ -78,6 +78,20 @@ inverse_mask = cp.asarray(inverse_mask)
 overlay_masked = cp.asarray(overlay_masked)
 
 
+annotation_overlays = []
+for i, node in enumerate(VIDEO_NODES):
+	if i == 1:
+		overlay_masked = overlay_masked[:, ::-1, :]
+		inverse_mask = inverse_mask[:, ::-1, :]
+	if i == 2:
+		overlay_masked = overlay_masked[::-1, :, :]
+		inverse_mask = inverse_mask[::-1, :, :]
+	overlay = StaticOverlay(mask=overlay_masked, inverse_mask=inverse_mask)
+	annotation_overlays.append(overlay)
+
+temporary_annotation_overlay = StaticOverlay(mask=cp.zeros((720, 1280, 3), dtype=cp.uint8), inverse_mask=cp.ones((720, 1280, 3), dtype=cp.uint8))
+
+
 class AlternatingFrameStore:
 	"""
 	This class stores frames in two slots and alternates between them.
@@ -89,8 +103,8 @@ class AlternatingFrameStore:
 		Initialize the frame store with two empty slots.
 		"""
 		self.size = size
-		self.slot_a = cp.zeros(self.size, dtype=cp.uint8)
-		self.slot_b = cp.zeros(self.size, dtype=cp.uint8)
+		self.slot_a = cp.ones(self.size, dtype=cp.uint8)
+		self.slot_b = cp.ones(self.size, dtype=cp.uint8)
 		self.slot_a_active = cp.array(True, dtype=cp.bool_)
 		self.stream = cp.cuda.Stream()
 		self.event_generated = 0
@@ -149,6 +163,7 @@ def capture_frames(video_node, frame_store):
 	capturing_time = 0
 	processing_time = 0
 	fps = 0
+	overlay = annotation_overlays[cam_index]
 	while not TERMINATE.is_set():
 		if int(time.time()) != current_second:
 			current_second = int(time.time())
@@ -167,8 +182,13 @@ def capture_frames(video_node, frame_store):
 		try:
 			with frame_store.stream:
 				frame = cp.asarray(numpyframe)
-				frame = frame * inverse_mask
-				frame = frame + overlay_masked
+				if not video_node in temporary_web_settings.keys():
+					frame = frame * overlay.inverse_mask
+					frame = frame + overlay.mask
+				else:
+					frame = frame * temporary_annotation_overlay.inverse_mask
+					frame = frame + temporary_annotation_overlay.mask
+					#frame = temporary_annotation_overlay.mask
 				frame = frame.astype(np.uint8)
 			frame_store.stream.synchronize()
 			frame_store.store_frame(frame)
@@ -259,7 +279,7 @@ async def async_subscribe_settings():
 	logger.info("Starting subscribe settings thread")
 	async with NatsBroker() as broker:
 		while True:
-			await asyncio.sleep(0.1)
+			await asyncio.sleep(0.01)
 			# request cam stream going to the web interface
 			erg = await broker.request("", "cam_streaming.get_current_cam_stream")
 			erg = erg.raw_message.data.decode()
@@ -284,6 +304,11 @@ async def async_subscribe_settings():
 			erg = erg.raw_message.data.decode()
 			erg = json.loads(erg)
 			temporary_web_settings = erg
+			for video_node in VIDEO_NODES:
+				if video_node in temporary_web_settings.keys():
+					#logger.info(f"Temporary overlay active for {video_node}")
+					generate_annotation_overlay(temporary_annotation_overlay, temporary_web_settings[video_node])
+
 
 
 def deasync_get_subscribe_settings(*args, **kwargs):

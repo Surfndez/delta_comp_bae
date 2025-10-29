@@ -171,16 +171,24 @@
 			},
 			async loadOverlaySettings() {
 				const conn = await getCONN();
-				conn.request("cam_settings.get_cam_overlay", "", { timeout: 1000 }).then((response) => {
+
+				if(this.selected_cam==null)
+					return;
+
+				let message = ""
+				message = JSON.stringify({"cam": this.selected_cam});
+				conn.request("cam_settings.get_cam_overlay", message, { timeout: 1000 }).then((response) => {
 					response = response.string()
 					console.log("Got cam Overlay settings:", response)
 					response = JSON.parse(response)
+					for(let i=0; i<response.length; i++) {
+						response[i].opacity = 0.25;
+					}
 					this.$refs.konva_edit.overlays_intern = response
 				}).catch((err) => {
 					console.error("Overlay error:", err)
 				})
-
-				let message = JSON.stringify({ "stream": this.selected_cam });
+				message = JSON.stringify({ "stream": this.selected_cam });
 				conn.request("cam_streaming.subscribe_cam_stream", message, { timeout: 1000 }).then((response) => {
 					response = response.string()
 					console.log("Got subscribe_cam_stream (raw):", response)
@@ -193,7 +201,7 @@
 			async saveOverlaySettings() {
 				const conn = await getCONN();
 				let settings = this.$refs.konva_edit.overlays_intern;
-				settings = JSON.stringify(settings);
+				settings = JSON.stringify({cam: this.selected_cam, overlay: settings});
 				conn.request("cam_settings.set_cam_overlay", settings, { timeout: 1000 }).then((response) => {
 					console.log("Saved Overlay settings:", response.string())
 				}).catch((err) => {
@@ -202,7 +210,9 @@
 				return;
 			},
 			exportOverlaySettings() {
-				let dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(this.$refs.konva_edit.overlays_intern));
+				let settings = this.$refs.konva_edit.overlays_intern;
+				settings = JSON.stringify({cam: this.selected_cam, overlay: settings});
+				let dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(settings);
 				let dlAnchorElem = document.createElement('a');
 				dlAnchorElem.setAttribute("href", dataStr);
 				dlAnchorElem.setAttribute("download", "cam_overlay_settings.json");
@@ -233,7 +243,7 @@
 								this.error_message = erg.message;
 								return;
 							}
-							this.$refs.konva_edit.overlays_intern = json;
+							this.$refs.konva_edit.overlays_intern = json.overlay;
 							console.log("Loaded Overlay settings:", json)
 						}).catch((err) => {
 							console.error("Overlay import error:", err)
@@ -247,6 +257,7 @@
 		},
 		watch: {
 			async selected_cam(new_cam, old_cam) {
+				this.$refs.konva_edit.cam = new_cam;
 				await this.loadOverlaySettings();
 			}
 		}

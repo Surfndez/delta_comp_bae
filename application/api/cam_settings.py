@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 router = NatsRouter(include_in_schema=True, name="Cam Settings", middlewares=[ExceptionMiddleware])
 
 
-# defailt cam settings as starting values:
+# default cam settings as starting values:
 pip_settings = {
 	"x": 50,
 	"y": 50,
@@ -36,14 +36,14 @@ pbp_settings = {
 	"main_cam": VIDEO_NODES[0],
 	"sub_cam": VIDEO_NODES[1],
 }
-cam_overlay = []
+cam_overlay = {}
 temporary_settings = {}
 
 
-class CamId(BaseModel):
+class Cam(BaseModel):
 	"""Model for accessing cam by its id."""
 
-	cam_id: str = Field(examples=["cam_1"])
+	cam: str = Field(examples=["cam_1"])
 
 
 class CamOverlayElement(BaseModel):
@@ -59,6 +59,7 @@ class CamOverlayElement(BaseModel):
 	# type: str = Field(examples=["line", "arrow", "text"])
 	type: Annotated[Literal["line", "arrow", "text"], Required]
 	cursor: str = Field(examples=["pointer"])
+	opacity: Optional[float] = Field(default=None, examples=[0.0])
 	# Text specific attributes
 	x: Optional[int] = 0
 	y: Optional[int] = 0
@@ -82,6 +83,7 @@ class CamOverlayElement(BaseModel):
 class CamOverlay(BaseModel):
 	"""Model for describing cam overlay data."""
 
+	cam: Optional[Literal[tuple([e for e in AVAILABLE_CAM_STREAMS])]]
 	overlay: list[CamOverlayElement] = Field(examples=["<JSON Encoded Overlay Data>"])
 
 
@@ -111,7 +113,7 @@ class CamPIPSettings(BaseModel):
 	"set_cam_overlay",
 	schema=SuccessResponse,
 )
-async def set_cam_overlay(message: list[CamOverlayElement], logger: Logger) -> SuccessResponse:
+async def set_cam_overlay(message: CamOverlay, logger: Logger) -> SuccessResponse:
 	"""
 	Receive cam overlay data and respond with a success or error message.
 
@@ -119,8 +121,8 @@ async def set_cam_overlay(message: list[CamOverlayElement], logger: Logger) -> S
 	"""
 	global cam_overlay
 	logger.info("Saving overlay data")
-	cam_overlay = [m.model_dump() for m in message]
-	print("Overlay:", cam_overlay)
+	cam_overlay[message.cam] = [m.model_dump() for m in message.overlay]
+	print("CAM:", message.cam, "Overlay:", cam_overlay)
 	return {"success": True}
 
 
@@ -129,14 +131,15 @@ async def set_cam_overlay(message: list[CamOverlayElement], logger: Logger) -> S
 	"get_cam_overlay",
 	schema=CamOverlay,
 )
-async def get_cam_overlay(logger: Logger) -> CamOverlay:
+async def get_cam_overlay(message: Cam, logger: Logger) -> CamOverlay:
 	"""
 	Receive cam id and respond with the current overlay data.
 
 	return-schema: CamOverlay
 	"""
 	logger.info("Getting overlay data")
-	return cam_overlay
+	print(cam_overlay)
+	return cam_overlay.get(message.cam, [])
 
 
 @router.subscriber("cam_settings.validate_cam_overlay")
