@@ -1,28 +1,48 @@
-# Delta components
+# Delta components BAE
 
-## Application
+## :pushpin: Short Description
 
-### Starting the application
-To start the application, run the following command:
+This repository contains the sourcecode of the Delta BAE project.
+It receives streams of several cameras, dynamically applies overlays and displays them with as low latency as possible.
+Several settings can be configured in a web interface.
 
-```bash
-uv run server.py
-```
 
-### Run NATS message broker
+## :rocket: Usage Guide
 
 ```bash
+# step 1: start the docker container with nats message broker
 docker run --name nats --rm -it -p 4222:4222 -p 8222:8222 -p 8080:8080 -v $(pwd)/nats.conf:/nats.conf nats --http_port 8222 -c nats.conf
+
+# step 2: start the server
+uv run server.py
+
+# step 3: start the main application with the driver display
+python3 main_numpy.py
 ```
 
+### :sparkles: Key Features
 
-# Prequirements
+- Receive several camera streams
+- Low latency processing
+- Apply dynamic overlays
+- Web interface for configuration
+- Broadcast of camera stream over network
+- On-demand Recording of main driver display
 
-## Python packages
 
-```bash
-export PATH=/usr/local/cuda/bin${PATH:+:${PATH}}
-pip3 install pynvjpeg
-pip3 install nvidia-nvimgcodec-tegra-cu12
-pip3 install nvidia-nvcomp-cu12
-```
+
+## :triangular_ruler: Architecture
+
+This repository is structured as follows:
+- `application/`: Contains the main application code for handling camera streams, overlays, and display.
+- `application/server.py`: The server component that manages communication and configuration.
+- `application/main_numpy.py`: The main application script that initializes the camera streams and display.
+- `frontend/`: Contains the web interface code for configuring settings.
+- NATS message broker is used for communication between components.
+
+
+## :bust_in_silhouette: Repository Maintainer
+
+This code is maintained by Andreas.
+
+In case of emergency ( :bug: bugs or :coffee: coffee shortages), please contact me directly.
