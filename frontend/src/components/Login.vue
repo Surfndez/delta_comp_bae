@@ -3,10 +3,7 @@
 		<div class="container w-fit">
 			<div class="flex justify-center">
 				<HIcon name="LockClosedIcon" class="h-8 text-white"/>
-				<h1 class="mt-0 ml-2" style="line-height: unset">Login EdgeControl</h1>
-			</div>
-			<div class="flex justify-center">
-				<p><span class="text-gray-200">Host:</span> edgekit-113</p>
+				<h1 class="mt-0 ml-2" style="line-height: unset">Login</h1>
 			</div>
 			<div class="w-fit">
 				<p class="w-min mt-4">Username</p><!--input v-model="username"/-->

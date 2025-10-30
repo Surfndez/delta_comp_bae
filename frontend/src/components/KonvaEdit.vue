@@ -102,9 +102,11 @@
     <input v-if="textInputVisible" ref="textInputRef" v-model="textInput"
       :style="{ position: 'fixed', left: textInputStagePos.x + 'px', top: textInputStagePos.y + 'px', zIndex: 1000, fontSize: '20px', padding: '2px', border: '1px solid #ccc', borderRadius: '4px', background: 'white', width: '180px', color: 'black' }"
       @keydown.enter.prevent="confirmTextInput" @blur="confirmTextInput" placeholder="Enter text..." />
+    <!--
     <code v-if="konva_task == 'overlay'">{{ overlays_intern }}</code>
     <code v-if="konva_task == 'pip'">{{ pip_position }}</code>
     <code v-if="konva_task == 'pbp'">{{ pbp_positions }}</code>
+    -->
   </div>
 </template>
 

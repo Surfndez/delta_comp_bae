@@ -1,7 +1,7 @@
 <template>
   <header class="float">
     <svg style="width:0;height:0;position:absolute;" aria-hidden="true" focusable="false">
-      <linearGradient id="pcb-gradient" x2="1" y2="1">
+      <linearGradient id="gradient" x2="1" y2="1">
         <stop offset="0%" stop-color="#1c7af9" />
         <stop offset="100%" stop-color="#28cbea" />
       </linearGradient>
@@ -24,7 +24,6 @@
       <p class="font-bold float-left text-2xl ml-4">
         <span class="text-gray-200">Settings / </span><span class="text-gray-50">{{ $route.name }}</span></p>
     </template>
-    <!--img class="float-right h-8" src="/pcb-arts_white.svg" /-->
     <p class="h-8 float-right mt-0 text-2xl text-center text-white font-bold" style="object-fit: contain;">RS Periscope 2.0</p>
   </header>
   <div class="content">

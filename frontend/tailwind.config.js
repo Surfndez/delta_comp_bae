@@ -1,19 +1,6 @@
 /** @type {import('tailwindcss').Config} */
 const defaultTheme = require('tailwindcss/defaultTheme')
 
-/*
-const fleet = {
-  100: "",
-  200: "#bcbfe0",
-  300: "",
-  400: "#8487a3",
-  500: "",
-  600: "#41415b",
-  700: "#37394f",
-  800: "#27293d",
-  900: "#1e1e2e",
-}*/
-
 
 export default {
   content: [
@@ -131,7 +118,6 @@ export default {
           800: "#07600E",
           900: "#014807",
         },
-        //pri: fleet,
         btn_dark: "#1c78f9",
         /*btn_light: "#2daaff",*/
         /*btn_dark: "#127FBF",*/
