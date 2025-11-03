@@ -148,6 +148,10 @@
 				console.error("Overlay error:", err)
 			})
 
+			while(this.available_cams.length==0) {
+				await new Promise(resolve => setTimeout(resolve, 100));
+			}  // Wait until available_cams is populated
+
 			await this.loadPIPSettings();
 			// Subscribe to cam stream
 			this.cam_stream_subscription = conn.subscribe("cam_streaming.stream_frame.0", {

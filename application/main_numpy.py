@@ -21,6 +21,7 @@ import cupy as cp
 import cupyx
 import cupyx.scipy.ndimage
 import cv2
+import nats
 import numpy as np
 
 from overlay_generation import generate_recording_overlays_and_feed_to_alternating_frame_store, StaticOverlay, generate_annotation_overlay
@@ -67,25 +68,10 @@ frame_display_delay = 0
 
 
 # overlay loading and preprocessing
-overlay = cv2.imread("overlays/overlay.png", flags=cv2.IMREAD_UNCHANGED)
-alpha = overlay[:, :, 3]
-mask = alpha[:, :, np.newaxis] / 255.0
-inverse_mask = 1 - mask
-overlay = overlay[:, :, :3]  # Remove alpha channel
-overlay_masked = overlay * mask
-
-inverse_mask = cp.asarray(inverse_mask)
-overlay_masked = cp.asarray(overlay_masked)
-
-
 annotation_overlays = []
 for i, node in enumerate(VIDEO_NODES):
-	if i == 1:
-		overlay_masked = overlay_masked[:, ::-1, :]
-		inverse_mask = inverse_mask[:, ::-1, :]
-	if i == 2:
-		overlay_masked = overlay_masked[::-1, :, :]
-		inverse_mask = inverse_mask[::-1, :, :]
+	overlay_masked = cp.zeros((720, 1280, 3), dtype=cp.uint8)
+	inverse_mask = cp.ones((720, 1280, 3), dtype=cp.uint8)
 	overlay = StaticOverlay(mask=overlay_masked, inverse_mask=inverse_mask)
 	annotation_overlays.append(overlay)
 
@@ -277,37 +263,85 @@ async def async_subscribe_settings():
 	"""
 	global current_web_stream, current_pip_settings, temporary_web_settings, current_pbp_settings
 	logger.info("Starting subscribe settings thread")
+	
 	async with NatsBroker() as broker:
-		while True:
-			await asyncio.sleep(0.01)
-			# request cam stream going to the web interface
-			erg = await broker.request("", "cam_streaming.get_current_cam_stream")
-			erg = erg.raw_message.data.decode()
-			if erg != current_web_stream:
-				logger.info(f"Received new current cam stream: {erg}")
-				current_web_stream = erg
+		#while True:
+		#await asyncio.sleep(0.01)
+		# request cam stream going to the web interface
+		erg = await broker.request("", "cam_streaming.get_current_cam_stream")
+		erg = erg.raw_message.data.decode()
+		if erg != current_web_stream:
+			logger.info(f"Received new current cam stream: {erg}")
+			current_web_stream = erg
 
-			# request pip settings
-			erg = await broker.request("", "cam_settings.get_cam_pip_settings")
-			erg = erg.raw_message.data.decode()
-			erg = json.loads(erg)
-			current_pip_settings = erg
+		# request pip settings
+		erg = await broker.request("", "cam_settings.get_cam_pip_settings")
+		erg = erg.raw_message.data.decode()
+		erg = json.loads(erg)
+		current_pip_settings = erg
 
-			# request pbp settings
-			erg = await broker.request("", "cam_settings.get_cam_pbp_settings")
-			erg = erg.raw_message.data.decode()
-			erg = json.loads(erg)
-			current_pbp_settings = erg
+		# request pbp settings
+		erg = await broker.request("", "cam_settings.get_cam_pbp_settings")
+		erg = erg.raw_message.data.decode()
+		erg = json.loads(erg)
+		current_pbp_settings = erg
 
-			# request temporary settings
-			erg = await broker.request("", "cam_settings.get_temporary_settings")
+		# request temporary settings
+		erg = await broker.request("", "cam_settings.get_temporary_settings")
+		erg = erg.raw_message.data.decode()
+		erg = json.loads(erg)
+		temporary_web_settings = erg
+		for video_node in VIDEO_NODES:
+			if video_node in temporary_web_settings.keys():
+				#logger.info(f"Temporary overlay active for {video_node}")
+				generate_annotation_overlay(temporary_annotation_overlay, temporary_web_settings[video_node])
+
+		for video_node in VIDEO_NODES:
+			# request annotation overlay for each camera
+			erg = await broker.request({"cam": video_node}, f"cam_settings.get_cam_overlay")
 			erg = erg.raw_message.data.decode()
-			erg = json.loads(erg)
-			temporary_web_settings = erg
-			for video_node in VIDEO_NODES:
-				if video_node in temporary_web_settings.keys():
-					#logger.info(f"Temporary overlay active for {video_node}")
-					generate_annotation_overlay(temporary_annotation_overlay, temporary_web_settings[video_node])
+			overlay_data = json.loads(erg)
+			print(f"got overlay for cam {video_node}: {overlay_data}")
+			generate_annotation_overlay(annotation_overlays[VIDEO_NODES.index(video_node)], overlay_data)
+		await asyncio.sleep(1)
+	
+	nc = await nats.connect("nats://127.0.0.1:4222")
+	async def handle_set_cam_overlay(msg):
+		subject = msg.subject
+		reply = msg.reply
+		data = msg.data.decode()
+		print("Received a message on '{subject} {reply}': {data}".format(
+			subject=subject, reply=reply, data=data))
+		overlay_data = json.loads(data)
+		video_node = overlay_data["cam"]
+		generate_annotation_overlay(annotation_overlays[VIDEO_NODES.index(video_node)], overlay_data["overlay"])
+	sub = await nc.subscribe("cam_settings.set_cam_overlay", cb=handle_set_cam_overlay)
+
+	async def handle_subscribe_cam_stream(msg):
+		global current_web_stream
+		current_web_stream = json.loads(msg.data.decode())["stream"]
+		logger.info(f"Received new current cam stream: {current_web_stream}")
+	sub = await nc.subscribe("cam_streaming.subscribe_cam_stream", cb=handle_subscribe_cam_stream)
+
+	async def handle_set_temporary_settings(msg):
+		global temporary_web_settings
+		temporary_web_settings = json.loads(msg.data.decode())
+		for video_node in VIDEO_NODES:
+			if video_node in temporary_web_settings.keys():
+				#logger.info(f"Temporary overlay active for {video_node}")
+				start = time.time()
+				generate_annotation_overlay(temporary_annotation_overlay, temporary_web_settings[video_node])
+				print(f"Temporary overlay generation time: {time.time() - start:.4f}s")
+				#threading.Thread(
+				#	target=generate_annotation_overlay,
+				#	args=(temporary_annotation_overlay, temporary_web_settings[video_node]),
+				#).start()
+	sub = await nc.subscribe("cam_settings.set_temporary_settings", cb=handle_set_temporary_settings)
+
+
+	while not TERMINATE.is_set():
+		await asyncio.sleep(0.1)
+	print("async_subscribe_settings done...")
 
 
 

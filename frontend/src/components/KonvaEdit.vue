@@ -44,8 +44,8 @@
         <input type="color" v-model="selectedObject.fill" class="w-8 h-8 p-0 border rounded" />
       </div>
       <!-- Save overlay -->
-      <button @click="save_overlay" class="ml-auto bg-green-500 text-white px-4 py-2 rounded">Save
-        Overlay</button>
+      <!--button @click="save_overlay" class="ml-auto bg-green-500 text-white px-4 py-2 rounded">Save
+        Overlay</button-->
     </div>
     <!-- Konva drawing area -->
     <v-stage :config="configKonva" @mousedown="handleMouseDown" @mousemove="handleMouseMove" @mouseup="handleMouseUp"
@@ -164,6 +164,7 @@
         pbpDragging: null, // 'top' | 'bottom' | null
         _pbpDragStart: null,
         cam: null,
+        last_update_overlays_intern: 0,
       };
     },
     computed: {
@@ -669,6 +670,21 @@
         this.imageObj.src = src
         console.log("Overlay saved as PNG:", dataURL);
 
+      },
+      async perform_update_overlays_intern(newVal) {
+        const conn = await getCONN();
+        let settings = {};
+        settings[this.cam] = newVal;
+        if(this.cam == null || newVal.length == 0) {
+          settings = {};
+        }
+        settings = JSON.stringify(settings);
+        conn.request("cam_settings.set_temporary_settings", settings, { timeout: 1000 }).then((response) => {
+          console.log("Saved temporary settings:", response.string())
+        }).catch((err) => {
+          console.error("Temporary settings error:", err)
+        })
+        return;
       }
     },
     mounted() {
@@ -730,19 +746,19 @@
       },
       overlays_intern: {
         async handler(newVal) {
-          const conn = await getCONN();
-          let settings = {};
-          settings[this.cam] = newVal;
-          if(this.cam == null || newVal.length == 0) {
-            settings = {};
+          // call perform_update_overlays_intern(newVal) every 50ms at most
+          const max_delay = 75;
+          const now = Date.now();
+          if (now - this.last_update_overlays_intern > max_delay) {
+            this.last_update_overlays_intern = now;
+            await this.perform_update_overlays_intern(newVal);
+          } else {
+            clearTimeout(this._overlayUpdateTimeout);
+            this._overlayUpdateTimeout = setTimeout(async () => {
+              this.last_update_overlays_intern = Date.now();
+              await this.perform_update_overlays_intern(newVal);
+            }, max_delay - (now - this.last_update_overlays_intern));
           }
-          settings = JSON.stringify(settings);
-          conn.request("cam_settings.set_temporary_settings", settings, { timeout: 1000 }).then((response) => {
-            console.log("Saved temporary settings:", response.string())
-          }).catch((err) => {
-            console.error("Temporary settings error:", err)
-          })
-          return;
         },
         deep: true
       },

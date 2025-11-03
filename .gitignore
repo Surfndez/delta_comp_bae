@@ -14,3 +14,4 @@ __pycache__/
 *.mp4
 *.jpg
 !sample_input/*
+user_settings/*.json

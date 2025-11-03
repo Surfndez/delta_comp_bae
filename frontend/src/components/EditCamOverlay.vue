@@ -181,9 +181,6 @@
 					response = response.string()
 					console.log("Got cam Overlay settings:", response)
 					response = JSON.parse(response)
-					for(let i=0; i<response.length; i++) {
-						response[i].opacity = 0.25;
-					}
 					this.$refs.konva_edit.overlays_intern = response
 				}).catch((err) => {
 					console.error("Overlay error:", err)
@@ -215,7 +212,7 @@
 				let dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(settings);
 				let dlAnchorElem = document.createElement('a');
 				dlAnchorElem.setAttribute("href", dataStr);
-				dlAnchorElem.setAttribute("download", "cam_overlay_settings.json");
+				dlAnchorElem.setAttribute("download", "cam_overlay_settings_"+this.selected_cam+".json");
 				dlAnchorElem.click();
 			},
 			importOverlaySettings() {

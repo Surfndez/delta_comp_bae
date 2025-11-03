@@ -5,7 +5,10 @@ Module for interaction with the camera settings.
 
 from typing import Annotated, Literal, Optional, Required
 
+import json
 import logging
+
+import os.path
 
 from faststream.nats.fastapi import Logger, NatsRouter
 from pydantic import BaseModel, Field
@@ -18,6 +21,8 @@ from settings import VIDEO_NODES, CAM_STREAMS, AVAILABLE_CAM_STREAMS
 logger = logging.getLogger(__name__)
 
 router = NatsRouter(include_in_schema=True, name="Cam Settings", middlewares=[ExceptionMiddleware])
+
+SETTINGS_FOLDER = "user_settings/"
 
 
 # default cam settings as starting values:
@@ -38,6 +43,20 @@ pbp_settings = {
 }
 cam_overlay = {}
 temporary_settings = {}
+# load existing settings if available
+if os.path.exists(f"{SETTINGS_FOLDER}pip_settings.json"):
+	logger.info("Loading existing PIP settings")
+	with open(f"{SETTINGS_FOLDER}pip_settings.json", "r") as f:
+		pip_settings = json.load(f)
+if os.path.exists(f"{SETTINGS_FOLDER}pbp_settings.json"):
+	logger.info("Loading existing PBP settings")
+	with open(f"{SETTINGS_FOLDER}pbp_settings.json", "r") as f:
+		pbp_settings = json.load(f)
+for cam in VIDEO_NODES:
+	if os.path.exists(f"{SETTINGS_FOLDER}cam_overlay_{cam}.json"):
+		logger.info(f"Loading existing overlay settings for {cam}")
+		with open(f"{SETTINGS_FOLDER}cam_overlay_{cam}.json", "r") as f:
+			cam_overlay[cam] = json.load(f)
 
 
 class Cam(BaseModel):
@@ -123,6 +142,8 @@ async def set_cam_overlay(message: CamOverlay, logger: Logger) -> SuccessRespons
 	logger.info("Saving overlay data")
 	cam_overlay[message.cam] = [m.model_dump() for m in message.overlay]
 	print("CAM:", message.cam, "Overlay:", cam_overlay)
+	with open(f"{SETTINGS_FOLDER}cam_overlay_{message.cam}.json", "w") as f:
+		json.dump(cam_overlay[message.cam], f)
 	return {"success": True}
 
 
@@ -170,6 +191,8 @@ async def set_cam_pip_settings(message: CamPIPSettings, logger: Logger) -> Succe
 	global pip_settings
 	logger.info("Saving PIP settings")
 	pip_settings = message.model_dump()
+	with open(f"{SETTINGS_FOLDER}pip_settings.json", "w") as f:
+		json.dump(pip_settings, f)
 	return {"success": True}
 
 
@@ -216,6 +239,8 @@ async def set_cam_pbp_settings(message: CamPBPSettings, logger: Logger) -> Succe
 	global pbp_settings
 	logger.info("Saving PBP settings")
 	pbp_settings = message.model_dump()
+	with open(f"{SETTINGS_FOLDER}pbp_settings.json", "w") as f:
+		json.dump(pbp_settings, f)
 	return {"success": True}
 
 
