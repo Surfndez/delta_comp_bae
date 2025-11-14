@@ -1,0 +1,57 @@
+= Delta Components - Periscope 2.0
+:author: PCB Arts
+:source-highlighter: rouge
+:rouge-style: github-light
+:revnumber: 1.2.3
+:revremark: Syntax Test
+:revdate: 2020-11-11
+:toc:
+:toclevels: 3
+:icons: font
+:icon-set: far
+:tip-caption: NOTE
+
+== Running the application
+
+The application needs three components to run.
+These are:
+
+- the NATS message broker
+- `server.py`, the Web-Server as the central API and for interactive configuration
+- `main_numpy.py` as the main application and processing script
+
+
+TIP: The three components need to be started in this order.
+
+NOTE: The three components need to be started in this order.
+
+=== Running NATS Broker
+
+The NATS Broker is started using a docker container:
+
+[source,bash]
+----
+docker run --name nats --rm -it --network host -p 4222:4222 -p 8222:8222 -p 8080:8080 -v $(pwd)/nats.conf:/nats.conf nats --http_port 8222 -c nats.conf
+----
+
+=== Running server.py - WEB-Server
+
+include::../application/server.py[tag=description]
+
+Starting the server:
+
+[source,bash]
+----
+include::../application/server.py[tag=usage]
+----
+
+=== Running main_numpy.py - Cam recording and driver window
+
+include::../application/main_numpy.py[tag=description]
+
+Starting the script:
+
+[source,bash]
+----
+include::../application/main_numpy.py[tag=usage]
+----

@@ -1,10 +1,24 @@
 #!/usr/bin/env python3
 """
-This is the main module for the application.
 
-It will
-- Stream the video of multiple cameras
+# tag::description[]
+`main_numpy.py` is the main module for the application.
+
+It will:
+
+- Record the stream of multiple cameras
+- Apply a cunfigurable overlay over the camera streams
+- Generate a new PIP and PBP stream
 - Output one of the streams in a live window
+- Stream the selected stream to a web interface via NATS
+
+# end::description[]
+
+# tag::usage[]
+# to start the main_numpy.py application, run:
+cd application
+python3 main_numpy.py
+# end::usage[]
 """
 
 import asyncio
@@ -70,12 +84,12 @@ frame_display_delay = 0
 # overlay loading and preprocessing
 annotation_overlays = []
 for i, node in enumerate(VIDEO_NODES):
-	overlay_masked = cp.zeros((720, 1280, 3), dtype=cp.uint8)
-	inverse_mask = cp.ones((720, 1280, 3), dtype=cp.uint8)
+	overlay_masked = cp.zeros((720, 1280, 3), dtype=cp.float32)
+	inverse_mask = cp.zeros((720, 1280, 3), dtype=cp.float32)
 	overlay = StaticOverlay(mask=overlay_masked, inverse_mask=inverse_mask)
 	annotation_overlays.append(overlay)
 
-temporary_annotation_overlay = StaticOverlay(mask=cp.zeros((720, 1280, 3), dtype=cp.uint8), inverse_mask=cp.ones((720, 1280, 3), dtype=cp.uint8))
+temporary_annotation_overlay = StaticOverlay(mask=cp.zeros((720, 1280, 3), dtype=cp.float32), inverse_mask=cp.ones((720, 1280, 3), dtype=cp.float32))
 
 
 class AlternatingFrameStore:
@@ -89,8 +103,8 @@ class AlternatingFrameStore:
 		Initialize the frame store with two empty slots.
 		"""
 		self.size = size
-		self.slot_a = cp.ones(self.size, dtype=cp.uint8)
-		self.slot_b = cp.ones(self.size, dtype=cp.uint8)
+		self.slot_a = cp.zeros(self.size, dtype=cp.float32)
+		self.slot_b = cp.zeros(self.size, dtype=cp.float32)
 		self.slot_a_active = cp.array(True, dtype=cp.bool_)
 		self.stream = cp.cuda.Stream()
 		self.event_generated = 0
@@ -138,11 +152,14 @@ def capture_frames(video_node, frame_store):
 	Capture frames from the video node and put them in the AlternatingFrameStore.
 	"""
 	cam_index = VIDEO_NODES.index(video_node)
-	#gst_command = f"v4l2src device={video_node} ! image/jpeg,format=MJPG,width=1280,height=720 ! jpegdec ! \
-	#	videoconvert ! video/x-raw,format=BGR ! appsink max-buffers=1 drop=True"
-	gst_command = f"v4l2src device=/dev/{video_node} ! \
-		video/x-raw,format=NV12 ! videoconvert ! \
-		video/x-raw,format=BGR ! appsink max-buffers=1 drop=True"
+	gst_command = f"v4l2src device=/dev/{video_node} ! image/jpeg,format=MJPG,width=1280,height=720 ! jpegdec ! \
+		videoconvert ! video/x-raw,format=BGR ! appsink max-buffers=1 drop=True"
+	if video_node != "video4":
+		gst_command = f"v4l2src device=/dev/{video_node} ! \
+			video/x-raw,format=NV12 ! \
+			videoscale ! video/x-raw,width=1280,height=720 ! \
+			videoconvert ! \
+			video/x-raw,format=BGR ! appsink max-buffers=1 drop=True"
 	cap = cv2.VideoCapture(gst_command, cv2.CAP_GSTREAMER)
 	cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 	current_second = 0
@@ -168,14 +185,14 @@ def capture_frames(video_node, frame_store):
 		try:
 			with frame_store.stream:
 				frame = cp.asarray(numpyframe)
+				#frame = frame.astype(cp.float32)
+				frame = frame / 255.0
 				if not video_node in temporary_web_settings.keys():
-					frame = frame * overlay.inverse_mask
-					frame = frame + overlay.mask
+					active_overlay = overlay
 				else:
-					frame = frame * temporary_annotation_overlay.inverse_mask
-					frame = frame + temporary_annotation_overlay.mask
-					#frame = temporary_annotation_overlay.mask
-				frame = frame.astype(np.uint8)
+					active_overlay = temporary_annotation_overlay
+				frame = frame * active_overlay.inverse_mask
+				frame = frame + active_overlay.mask
 			frame_store.stream.synchronize()
 			frame_store.store_frame(frame)
 		except Exception as e:
@@ -234,7 +251,8 @@ async def async_send_frames(driver_frame, recording_mask, recording_mask_inverse
 
 				frame = frame * inverse_mask
 				frame = frame + mask
-
+				frame = frame * 255
+				frame = frame.astype(cp.uint8)
 				frame = cp.asnumpy(frame)
 			stream.synchronize()
 			start = time.time()
@@ -368,7 +386,8 @@ def display_driver_frame(driver_frame, recording_mask, recording_mask_inverse):
 		mask = recording_mask.get_latest_frame()
 		inverse_mask = recording_mask_inverse.get_latest_frame()
 		with stream:
-			frame = frame * inverse_mask + mask
+			frame = frame * inverse_mask
+			frame = frame + mask
 		stream.synchronize()
 		frame = cp.asnumpy(frame)
 		cv2.imshow("Driver Window^2", frame)
@@ -406,8 +425,8 @@ def main():  # noqa: PLR0912, PLR0915
 	driver_frame = AlternatingFrameStore((720, 1280, 3))
 	recording_mask = AlternatingFrameStore((720, 1280, 3))
 	recording_mask_inverse = AlternatingFrameStore((720, 1280, 3))
-	pbp_frame = cp.zeros((720, 1280, 3), dtype=cp.uint8)
-	pip_frame = cp.zeros((720, 1280, 3), dtype=cp.uint8)
+	pbp_frame = cp.zeros((720, 1280, 3), dtype=cp.float32)
+	pip_frame = cp.zeros((720, 1280, 3), dtype=cp.float32)
 
 	# Start the application threads
 	threading.Thread(
@@ -450,7 +469,7 @@ def main():  # noqa: PLR0912, PLR0915
 	frame_processing_time = 0
 	max_frame_processing_time = 0
 	last_frame = 255
-	frame = cp.zeros((720, 1280, 3), dtype=cp.uint8)
+	frame = cp.zeros((720, 1280, 3), dtype=cp.float32)
 	while not TERMINATE.is_set():
 		idle_start = time.time()
 		match current_web_stream:

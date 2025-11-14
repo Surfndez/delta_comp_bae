@@ -1,0 +1,51 @@
+
+
+extends: default
+page:
+  layout: portrait
+  margin: [20mm, 15mm, 10mm, 15mm]
+  size: a4
+header:
+  height: 2cm
+  line-height: 1
+  recto: &shared_header
+    right:
+      content: '(C) PCB Arts - {document-title}'
+  verso: *shared_header
+footer:
+  recto: &shared_footer
+    left:
+      content: ~
+    right:
+      content: '{section-or-chapter-title} | {page-number} of {page-count}'
+  verso: *shared_footer
+title_page:
+  #font_color: ffffff
+  #background_color: #1d4e89
+  align: center
+  #logo:
+  #  top: 10%
+  #  image: image:images/puzzle_stamp_white.svg[width=30%, align=center]
+  title:
+    top: 30%
+    line_height: 0.9
+  subtitle:
+    font_size: $base_font_size * 2.00
+    line_height: 1
+  authors:
+    margin_top: $base_font_size * 29.25
+    font_size: $base_font_size * 1.5
+  revision:
+    margin_top: $base_font_size * 0.5
+codespan:
+  font_color: 00f
+admonition:
+  icon:
+    tip:
+      name: fas-lightbulb
+      stroke_color: FFA500
+      size: 18
+    note:
+      name: fa-pencil-square-o
+      stroke_color: 0000FF
+      size: 18

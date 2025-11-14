@@ -10,8 +10,10 @@ __pycache__/
 .ruff_cache
 
 # Project specific ignores
+tmp/
 .python-version
 *.mp4
 *.jpg
+*.pdf
 !sample_input/*
 user_settings/*.json

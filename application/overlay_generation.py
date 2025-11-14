@@ -22,6 +22,7 @@ from PIL import Image, ImageDraw, ImageFont
 import cupy as cp
 import cv2
 import numpy as np
+import cupyx.scipy.ndimage
 
 logger = logging.getLogger(__name__)
 
@@ -141,6 +142,24 @@ def calculate_arrow_polygon(
 	))
 
 
+def pillow_image_to_masks(image_cp: cp.ndarray) -> tuple[cp.ndarray, cp.ndarray]:
+	"""
+	Convert a Pillow RGBA image to cupy masks for blending.
+	"""
+	# convert RGBA to GBRA
+	image_cp = image_cp[:, :, [2, 1, 0, 3]]  # RGBA to BGRA
+	alpha = image_cp[:, :, 3]
+	mask = alpha[:, :, cp.newaxis] / 255.0
+
+	image_cp = image_cp[:, :, :3]  # Remove alpha channel
+	inverse_mask = cp.ones((720, 1280, 3), dtype=cp.float32)
+	inverse_mask -= mask
+	#inverse_mask = inverse_mask / 255.0  # divide another time by 255 to directly apply to frame
+	mask = image_cp /255.0 * (1 - inverse_mask)
+
+	return mask, inverse_mask
+
+
 def generate_annotation_overlay(static_overlay: StaticOverlay, overlay_settings: list):
 	"""
 	Generate a static annotation overlay image with its masks.
@@ -149,9 +168,10 @@ def generate_annotation_overlay(static_overlay: StaticOverlay, overlay_settings:
 		StaticOverlay: The generated static overlay with masks.
 
 	"""
+	anti_aliasing_factor = 4
+	aaf = anti_aliasing_factor
 	# Create a blank image with transparent background
-	image = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
-	font = ImageFont.truetype("OpenSans-Light.ttf", 24)
+	image = Image.new("RGBA", (WIDTH*aaf, HEIGHT*aaf), (0, 0, 0, 0))
 	draw = ImageDraw.Draw(image, mode="RGBA")
 	draw.fontmode = "L"
 	#draw.font = font
@@ -160,37 +180,41 @@ def generate_annotation_overlay(static_overlay: StaticOverlay, overlay_settings:
 		e = element
 		match element["type"]:
 			case "line":
-				draw.line(element["points"], fill=element["stroke"], width=element["strokeWidth"])
+				draw.line([p*aaf for p in element["points"]], fill=element["stroke"], width=element["strokeWidth"]*aaf)
 			case "text":
-				font = ImageFont.truetype("OpenSans-Regular.ttf", e["fontSize"])
-				draw.text((e["x"], e["y"]), e["text"], fill=e["fill"], font_size=e["fontSize"], font=font)
+				font = ImageFont.truetype("OpenSans-Regular.ttf", e["fontSize"]*aaf)
+				draw.text((e["x"]*aaf, e["y"]*aaf), e["text"], fill=e["fill"], font_size=e["fontSize"]*aaf, font=font)
 				#draw.text((e["x"], e["y"]), e["text"], fill=(0, 0, 0, 255), font_size=e["fontSize"], stroke_width=0)  # , font=font)
 			case "arrow":
 				polygon = calculate_arrow_polygon(
-					x1=element["points"][0],
-					y1=element["points"][1],
-					x2=element["points"][2],
-					y2=element["points"][3],
-					arrowhead_height=int(5+ e["strokeWidth"] * 2.5),
-					tail_thickness=e["strokeWidth"],
+					x1=element["points"][0]*aaf,
+					y1=element["points"][1]*aaf,
+					x2=element["points"][2]*aaf,
+					y2=element["points"][3]*aaf,
+					arrowhead_height=int(5+ e["strokeWidth"]*aaf * 2.5),
+					tail_thickness=e["strokeWidth"]*aaf,
 				)
 				draw.polygon(polygon, fill=element["fill"])
-		
 
-	# Convert to cupy array
-	image_cp = cp.asarray(image)
-	# convert RGBA to GBRA
-	image_cp = image_cp[:, :, [2, 1, 0, 3]]  # RGBA to BGRA
-	alpha = image_cp[:, :, 3]
-	mask = alpha[:, :, cp.newaxis] / 255.0
-	inverse_mask = 1 - mask
-	image_cp = image_cp[:, :, :3]  # Remove alpha channel
-	masked_image = image_cp * mask
-	masked_image = masked_image.astype(cp.uint8)
-	inverse_mask = inverse_mask.astype(cp.uint8)
+	start = time.time()
+	#image = image.resize((WIDTH, HEIGHT))
+	stream = cp.cuda.Stream()
+	with stream:
+		image_cp = cp.asarray(image)
+		image_cp = cupyx.scipy.ndimage.zoom(
+			image_cp,
+			(1/aaf, 1/aaf, 1),
+			order=1,
+		)
+	stream.synchronize()
+	print(f"Resizing overlay took {time.time()-start:.3f} seconds")
 
-	cp.copyto(static_overlay.mask, masked_image)
+
+	mask, inverse_mask = pillow_image_to_masks(image_cp)
+
+	cp.copyto(static_overlay.mask, mask)
 	cp.copyto(static_overlay.inverse_mask, inverse_mask)
+	print("Total overlay generation took {:.3f} seconds".format(time.time() - start))
 
 
 def generate_recording_overlay(camera_name: str, filename: str) -> Image.Image:
@@ -206,7 +230,9 @@ def generate_recording_overlay(camera_name: str, filename: str) -> Image.Image:
 
 	"""
 	# Create a blank image with transparent background
-	image = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+	anti_aliasing_factor = 4
+	aaf = anti_aliasing_factor
+	image = Image.new("RGBA", (WIDTH*aaf, HEIGHT*aaf), (0, 0, 0, 0))
 	draw = ImageDraw.Draw(image)
 
 	## # Load a font
@@ -219,21 +245,25 @@ def generate_recording_overlay(camera_name: str, filename: str) -> Image.Image:
 	time_string = datetime.datetime.now().strftime("%H:%M:%S")
 
 	# Define text positions
-	p = 10  # padding
+	p = 10*aaf  # padding
 
 	# Draw text on the image
 	text_color = (255, 255, 255, 255)  # White color
 	stroke_color = (0, 0, 0, 255)  # Black color for better visibility
 	text_kwargs = {
-		"font_size": font_size,
+		"font_size": font_size*aaf,
 		"fill": text_color,
-		"stroke_width": 2,
+		"stroke_width": 2*aaf,
 		"stroke_fill": stroke_color,
 	}
 	draw.text((p, p), f"{year}", anchor="lt", **text_kwargs)
-	draw.text((WIDTH - p, p), f"{time_string}", anchor="rt", **text_kwargs)
-	draw.text((WIDTH // 2, p), f"{camera_name}", anchor="mt", **text_kwargs)
-	draw.text((WIDTH // 2, HEIGHT - p), f"{filename}", anchor="mb", **text_kwargs)
+	draw.text((WIDTH*aaf - p, p), f"{time_string}", anchor="rt", **text_kwargs)
+	draw.text((WIDTH*aaf // 2, p), f"{camera_name}", anchor="mt", **text_kwargs)
+	draw.text((WIDTH*aaf // 2, HEIGHT*aaf - p), f"{filename}", anchor="mb", **text_kwargs)
+
+	draw.line((10*aaf, 10*aaf, 100*aaf, 100*aaf), fill="#0f0", width=2*aaf)
+
+	image = image.resize((WIDTH, HEIGHT))
 
 	return image
 
@@ -253,15 +283,8 @@ def generate_recording_overlays_and_feed_to_alternating_frame_store(
 		overlay_image = generate_recording_overlay(camera_name, filename)
 		# convert overlay_image to cupy array
 		with stream:
-			overlay_image = cp.asarray(overlay_image)
-			alpha = overlay_image[:, :, 3]
-			mask = alpha[:, :, np.newaxis] / 255.0
-			inverse_mask = 1 - mask
-			overlay_image = overlay_image[:, :, :3]  # Remove alpha channel
-			overlay_masked = overlay_image * mask
-			# convert to uint8
-			overlay_masked = overlay_masked.astype(cp.uint8)
-			inverse_mask = inverse_mask.astype(cp.uint8)
+			image_cp = cp.asarray(overlay_image)
+			overlay_masked, inverse_mask = pillow_image_to_masks(image_cp)
 		stream.synchronize()
 		recording_mask.store_frame(overlay_masked)
 		recording_mask_inverse.store_frame(inverse_mask)
@@ -300,4 +323,5 @@ def generate_test_overlay_per_second_and_display():
 
 
 if __name__ == "__main__":
-	generate_test_overlay_per_second_and_display()
+	generate_test_overlay_and_save()
+	#generate_test_overlay_per_second_and_display()

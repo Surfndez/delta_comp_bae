@@ -1,10 +1,19 @@
 #!/usr/bin/env python3
 
 """
-API module for FastStream application using NATS broker.
-This module sets up a FastAPI application with a NATS broker,
-subscribes to a topic, and handles login requests.
-It also includes a test message sending functionality after the application starts.
+
+# tag::description[]
+`server.py`provides the API module using FastStream application. It is accessible via the NATS broker.
+This module sets up a FastAPI application with the NATS broker and handles incoming API requests.
+
+# end::description[]
+
+# tag::usage[]
+# Running the server.py:
+cd application
+uv run server.py
+# end::usage[]
+
 """
 
 # fmt: off
