@@ -18,6 +18,18 @@ uv run server.py
 
 # step 3: start the main application with the driver display
 python3 main_numpy.py
+
+wmctrl -r "Driver_Window" -b toggle,fullscreen,above,maximized_vert,maximized_horz
+```
+
+### Setup for main_numpy.py
+```bash
+usermod -a -G gpio bae
+apt install nvidia-jetpack deepstream-7.1
+apt install python3-pip python3-opencv
+pip3 install fastapi faststream[nats]
+pip3 install cupy-cuda12x "numpy<2"
+
 ```
 
 ### :sparkles: Key Features

@@ -25,11 +25,13 @@ import asyncio
 import base64
 import json
 import logging
+import math
+import os
 import threading
 import time
 
 from faststream.nats.fastapi import NatsBroker
-from nvjpeg import NvJpeg
+#from nvjpeg import NvJpeg
 
 import cupy as cp
 import cupyx
@@ -40,14 +42,14 @@ import numpy as np
 
 from overlay_generation import generate_recording_overlays_and_feed_to_alternating_frame_store, StaticOverlay, generate_annotation_overlay
 from video_recording import VideoRecorder
-from settings import VIDEO_NODES, CAM_STREAMS, AVAILABLE_CAM_STREAMS
+from settings import VIDEO_NODES, CAM_STREAMS, AVAILABLE_CAM_STREAMS, BRIGHTNESS_STEPS
 
 import sys
 sys.setswitchinterval(0.001)
 
 # logging setup
 logger = logging.getLogger()
-logger.setLevel(logging.INFO)
+logger.setLevel(logging.WARNING)
 formatter = logging.Formatter(
 	"%(asctime)s.%(msecs)03d %(threadName)s \t%(levelname)s:   \t%(message)s",
 	datefmt="%Y-%m-%d %H:%M:%S",
@@ -60,7 +62,7 @@ logger.addHandler(console_handler)
 # global controls
 TERMINATE = threading.Event()
 
-current_web_stream = "none"
+current_web_stream = "video0"
 current_pip_settings = {
 	"x": 50,
 	"y": 50,
@@ -79,17 +81,24 @@ current_pbp_settings = {
 temporary_web_settings = {
 }
 frame_display_delay = 0
+button_settings = {
+	"show_overlays": True,
+	"current_brighness_step": 0,
+	"zoom_level": 1,
+	"zoom_center_x": 640,
+	"zoom_center_y": 360,
+}
 
 
 # overlay loading and preprocessing
 annotation_overlays = []
 for i, node in enumerate(VIDEO_NODES):
-	overlay_masked = cp.zeros((720, 1280, 3), dtype=cp.float32)
-	inverse_mask = cp.zeros((720, 1280, 3), dtype=cp.float32)
+	overlay_masked = cp.zeros((720, 1280, 3), dtype=cp.float16)
+	inverse_mask = cp.zeros((720, 1280, 3), dtype=cp.float16)
 	overlay = StaticOverlay(mask=overlay_masked, inverse_mask=inverse_mask)
 	annotation_overlays.append(overlay)
 
-temporary_annotation_overlay = StaticOverlay(mask=cp.zeros((720, 1280, 3), dtype=cp.float32), inverse_mask=cp.ones((720, 1280, 3), dtype=cp.float32))
+temporary_annotation_overlay = StaticOverlay(mask=cp.zeros((720, 1280, 3), dtype=cp.float16), inverse_mask=cp.ones((720, 1280, 3), dtype=cp.float16))
 
 
 class AlternatingFrameStore:
@@ -103,8 +112,8 @@ class AlternatingFrameStore:
 		Initialize the frame store with two empty slots.
 		"""
 		self.size = size
-		self.slot_a = cp.zeros(self.size, dtype=cp.float32)
-		self.slot_b = cp.zeros(self.size, dtype=cp.float32)
+		self.slot_a = cp.zeros(self.size, dtype=cp.float16)
+		self.slot_b = cp.zeros(self.size, dtype=cp.float16)
 		self.slot_a_active = cp.array(True, dtype=cp.bool_)
 		self.stream = cp.cuda.Stream()
 		self.event_generated = 0
@@ -118,11 +127,17 @@ class AlternatingFrameStore:
 		with self.stream:
 			if not self.slot_a_active:
 				cp.copyto(self.slot_a, frame)
-				self.slot_a_active = True
 			else:
 				cp.copyto(self.slot_b, frame)
+		self.stream.synchronize()  # first finish to copy the new frame ...
+
+		with self.stream:
+			if not self.slot_a_active:
+				self.slot_a_active = True
+			else:
 				self.slot_a_active = False
-		self.stream.synchronize()
+		self.stream.synchronize()  # ... then switch the active slot
+
 		self.event_generated = time.perf_counter()
 		self.count = (self.count + 1) % 256
 		with self.condition:
@@ -185,14 +200,14 @@ def capture_frames(video_node, frame_store):
 		try:
 			with frame_store.stream:
 				frame = cp.asarray(numpyframe)
-				#frame = frame.astype(cp.float32)
-				frame = frame / 255.0
+				frame = frame / cp.array(255.0, dtype=cp.float16)
 				if not video_node in temporary_web_settings.keys():
 					active_overlay = overlay
 				else:
 					active_overlay = temporary_annotation_overlay
-				frame = frame * active_overlay.inverse_mask
-				frame = frame + active_overlay.mask
+				if button_settings["show_overlays"]:
+					frame = frame * active_overlay.inverse_mask
+					frame = frame + active_overlay.mask
 			frame_store.stream.synchronize()
 			frame_store.store_frame(frame)
 		except Exception as e:
@@ -288,7 +303,7 @@ async def async_subscribe_settings():
 		# request cam stream going to the web interface
 		erg = await broker.request("", "cam_streaming.get_current_cam_stream")
 		erg = erg.raw_message.data.decode()
-		if erg != current_web_stream:
+		if erg != current_web_stream and erg != "none":
 			logger.info(f"Received new current cam stream: {erg}")
 			current_web_stream = erg
 
@@ -348,19 +363,18 @@ async def async_subscribe_settings():
 			if video_node in temporary_web_settings.keys():
 				#logger.info(f"Temporary overlay active for {video_node}")
 				start = time.time()
-				generate_annotation_overlay(temporary_annotation_overlay, temporary_web_settings[video_node])
-				print(f"Temporary overlay generation time: {time.time() - start:.4f}s")
-				#threading.Thread(
-				#	target=generate_annotation_overlay,
-				#	args=(temporary_annotation_overlay, temporary_web_settings[video_node]),
-				#).start()
+			#	generate_annotation_overlay(temporary_annotation_overlay, temporary_web_settings[video_node])
+				#print(f"Temporary overlay generation time: {time.time() - start:.4f}s")
+				threading.Thread(
+					target=generate_annotation_overlay,
+					args=(temporary_annotation_overlay, temporary_web_settings[video_node]),
+				).start()
 	sub = await nc.subscribe("cam_settings.set_temporary_settings", cb=handle_set_temporary_settings)
 
 
 	while not TERMINATE.is_set():
 		await asyncio.sleep(0.1)
 	print("async_subscribe_settings done...")
-
 
 
 def deasync_get_subscribe_settings(*args, **kwargs):
@@ -378,6 +392,9 @@ def display_driver_frame(driver_frame, recording_mask, recording_mask_inverse):
 	time.sleep(1)
 	stream = cp.cuda.Stream()
 	last_frame = -1
+	full_frame = cp.zeros((800, 1280, 3), dtype=cp.float32)
+	cv2.namedWindow("Driver_Window", cv2.WINDOW_NORMAL)
+	cv2.setWindowProperty("Driver_Window", cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
 	while not TERMINATE.is_set():
 		if not driver_frame.wait_for_new_frame(last_frame):
 			continue
@@ -386,11 +403,16 @@ def display_driver_frame(driver_frame, recording_mask, recording_mask_inverse):
 		mask = recording_mask.get_latest_frame()
 		inverse_mask = recording_mask_inverse.get_latest_frame()
 		with stream:
-			frame = frame * inverse_mask
-			frame = frame + mask
+			if button_settings["show_overlays"]:
+				frame = frame * inverse_mask
+				frame = frame + mask
+			frame = frame.astype(cp.float32)
+			# copy frame in full_frame
+			#cp.copyto(full_frame[40:760, 0:1280, :], frame)
+			cp.copyto(full_frame[0:720, 0:1280, :], frame)
 		stream.synchronize()
-		frame = cp.asnumpy(frame)
-		cv2.imshow("Driver Window^2", frame)
+		frame = cp.asnumpy(full_frame)
+		cv2.imshow("Driver_Window", frame)
 		if frame_display_delay:
 			delay = time.perf_counter() - frame_display_delay
 			logger.info(f"Frame display delay: {delay:.4f}s")
@@ -399,6 +421,104 @@ def display_driver_frame(driver_frame, recording_mask, recording_mask_inverse):
 			break
 	TERMINATE.set()
 	cv2.destroyAllWindows()
+
+
+def poll_button_press():
+	"""
+	Poll for button press to terminate the application.
+	"""
+	global button_settings, current_web_stream
+	buttons = {
+		"osd": "1",
+		"rec": "1",
+		"pol": "1",
+		"dim": "1",
+		"view": "1",
+		"cam": "1",
+		"left": "1",
+		"right": "1",
+		"up": "1",
+		"down": "1",
+		"enter": "1",
+	}
+
+	while not TERMINATE.is_set():
+		button_states = os.popen("gpioget gpiochip2 0 1 2 3 4 5 6 7 8 9 10").read().strip().replace(" ", "")
+		for index, button in enumerate(buttons.items()):
+			if button[1] != button_states[index]:
+				if button_states[index] == "0":
+					logger.warn(f"Button {button[0]} pressed")
+					buttons[button[0]] = "0"
+					if button[0] == "osd":
+						button_settings["show_overlays"] = not button_settings["show_overlays"]
+					elif button[0] == "cam":
+						try:
+							current_web_stream = VIDEO_NODES[(VIDEO_NODES.index(current_web_stream) + 1) % len
+							(VIDEO_NODES)]
+						except ValueError:
+							pass
+					elif button[0] == "view":
+						if current_web_stream in VIDEO_NODES:
+							current_web_stream = "pip"
+						elif current_web_stream == "pip":
+							current_web_stream = "pbp"
+						else:
+							current_web_stream = VIDEO_NODES[0]
+					elif button[0] == "dim":
+						button_settings["current_brighness_step"] = (
+							button_settings["current_brighness_step"] + 1
+						) % len(BRIGHTNESS_STEPS)
+						brightness_value = BRIGHTNESS_STEPS[button_settings["current_brighness_step"]]
+						pwm_duty_value = int(40000 / 100 * brightness_value)
+						os.popen(f"echo {pwm_duty_value} > /sys/class/pwm/pwmchip1/pwm0/duty_cycle").read()
+						os.popen(f"echo {pwm_duty_value} > /sys/class/pwm/pwmchip3/pwm0/duty_cycle").read()
+					elif button[0] == "enter":
+						if button_settings["zoom_level"] == 1:
+							button_settings["zoom_level"] = 1.5
+							zl = button_settings["zoom_level"]
+							center_x = button_settings["zoom_center_x"]
+							center_x = max(center_x, math.ceil(640/zl))
+							center_x = min(center_x, 1280 - math.ceil(640/zl))
+							button_settings["zoom_center_x"] = center_x
+							center_y = button_settings["zoom_center_y"]
+							center_y = max(center_y, math.ceil(360/zl))
+							center_y = min(center_y, 720 - math.ceil(360/zl))
+							button_settings["zoom_center_y"] = center_y
+						elif button_settings["zoom_level"] == 1.5:
+							button_settings["zoom_level"] = 2
+						else:
+							button_settings["zoom_level"] = 1
+						print(f"Zoom level: {button_settings['zoom_level']}")
+					elif button[0] in ("up", "down", "left", "right"):
+						zl = button_settings["zoom_level"]
+						move_step = {1: 0, 1.5: 50, 2: 25}[zl]
+						if button[0] == "up":
+							axis = "y"
+							direction = -1
+						elif button[0] == "down":
+							axis = "y"
+							direction = 1
+						elif button[0] == "left":
+							axis = "x"
+							direction = -1
+						elif button[0] == "right":
+							axis = "x"
+							direction = 1
+						if axis == "x":
+							center_x = button_settings["zoom_center_x"] + direction * move_step
+							center_x = max(center_x, math.ceil(640/zl))
+							center_x = min(center_x, 1280 - math.ceil(640/zl))
+							button_settings["zoom_center_x"] = center_x
+						elif axis == "y":
+							center_y = button_settings["zoom_center_y"] + direction * move_step
+							center_y = max(center_y, math.ceil(360/zl))
+							center_y = min(center_y, 720 - math.ceil(360/zl))
+							button_settings["zoom_center_y"] = center_y
+						print(f"Zoom center: ({button_settings['zoom_center_x']}, {button_settings['zoom_center_y']})")
+				else:
+					logger.warn(f"Button {button[0]} released")
+					buttons[button[0]] = "1"
+		time.sleep(0.01)
 
 
 def main():  # noqa: PLR0912, PLR0915
@@ -425,16 +545,16 @@ def main():  # noqa: PLR0912, PLR0915
 	driver_frame = AlternatingFrameStore((720, 1280, 3))
 	recording_mask = AlternatingFrameStore((720, 1280, 3))
 	recording_mask_inverse = AlternatingFrameStore((720, 1280, 3))
-	pbp_frame = cp.zeros((720, 1280, 3), dtype=cp.float32)
-	pip_frame = cp.zeros((720, 1280, 3), dtype=cp.float32)
+	pbp_frame = cp.zeros((720, 1280, 3), dtype=cp.float16)
+	pip_frame = cp.zeros((720, 1280, 3), dtype=cp.float16)
 
 	# Start the application threads
-	threading.Thread(
-		target=deasync_send_frames,
-		args=(driver_frame, recording_mask, recording_mask_inverse),
-		name="WebStreaming",
-		daemon=True,
-	).start()
+#	threading.Thread(
+#		target=deasync_send_frames,
+#		args=(driver_frame, recording_mask, recording_mask_inverse),
+#		name="WebStreaming",
+#		daemon=True,
+#	).start()
 	threading.Thread(
 		target=display_driver_frame,
 		args=(driver_frame, recording_mask, recording_mask_inverse),
@@ -451,6 +571,11 @@ def main():  # noqa: PLR0912, PLR0915
 		args=(recording_mask, recording_mask_inverse, "Camera 0", "recording_cam0.mp4", TERMINATE),
 		name="RecordingOverlay",
 		daemon=True,
+	).start()
+	threading.Thread(
+		target=poll_button_press,
+		args=(),
+		name="poll_button_press",
 	).start()
 	dirver_display_recorder = VideoRecorder("driver_display.mp4", driver_frame, recording_mask, recording_mask_inverse)
 	threading.Thread(
@@ -469,7 +594,7 @@ def main():  # noqa: PLR0912, PLR0915
 	frame_processing_time = 0
 	max_frame_processing_time = 0
 	last_frame = 255
-	frame = cp.zeros((720, 1280, 3), dtype=cp.float32)
+	frame = cp.zeros((720, 1280, 3), dtype=cp.float16)
 	while not TERMINATE.is_set():
 		idle_start = time.time()
 		match current_web_stream:
@@ -509,7 +634,6 @@ def main():  # noqa: PLR0912, PLR0915
 
 		with processing_stream:
 			frames = [store.get_latest_frame() for store in frame_stores]
-
 			if current_web_stream == "pip" and temporary_web_settings:
 				pip_settings = temporary_web_settings
 			else:
@@ -582,6 +706,33 @@ def main():  # noqa: PLR0912, PLR0915
 				else:
 					cam_index = VIDEO_NODES.index(current_web_stream)
 					cp.copyto(frame, frames[cam_index])
+					if button_settings["zoom_level"] != 1:
+						zoomed_frame = False
+						center_x_zoomed = int(button_settings["zoom_center_x"]*button_settings["zoom_level"])
+						center_y_zoomed = int(button_settings["zoom_center_y"]*button_settings["zoom_level"])
+
+						if button_settings["zoom_level"] == 1.5:
+							zoomed_frame = cupyx.scipy.ndimage.zoom(
+								frame,
+								(1.5, 1.5, 1),
+								order=1,
+							)[
+								center_y_zoomed - 360:center_y_zoomed + 360,
+								center_x_zoomed - 640:center_x_zoomed + 640,
+								:,
+							]
+						elif button_settings["zoom_level"] == 2:
+							zoomed_frame = cupyx.scipy.ndimage.zoom(
+								frame,
+								(2, 2, 1),
+								order=1,
+							)[
+								center_y_zoomed - 360:center_y_zoomed + 360,
+								center_x_zoomed - 640:center_x_zoomed + 640,
+								:,
+							]
+						cp.copyto(frame, zoomed_frame)
+
 
 		if show_frame:
 			driver_frame.store_frame(frame)

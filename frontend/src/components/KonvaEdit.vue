@@ -747,7 +747,7 @@
       overlays_intern: {
         async handler(newVal) {
           // call perform_update_overlays_intern(newVal) every 50ms at most
-          const max_delay = 75;
+          const max_delay = 100;
           const now = Date.now();
           if (now - this.last_update_overlays_intern > max_delay) {
             this.last_update_overlays_intern = now;

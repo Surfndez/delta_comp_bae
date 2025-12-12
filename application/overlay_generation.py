@@ -36,8 +36,8 @@ class StaticOverlay:
 	A mostly static overlay image with its corresponding masks for blending.
 	It will only update verry occasionally and therefor doesn't need explicit update synchronization with other tasks.
 	"""
-	mask: cp.ndarray = cp.zeros((720, 1280, 3), dtype=cp.uint8)
-	inverse_mask: cp.ndarray = cp.zeros((720, 1280, 3), dtype=cp.uint8)
+	mask: cp.ndarray = cp.zeros((WIDTH, HEIGHT, 3), dtype=cp.float16)
+	inverse_mask: cp.ndarray = cp.zeros((WIDTH, HEIGHT, 3), dtype=cp.float16)
 
 
 def unit_vector(x1: float, y1: float, x2: float, y2: float) -> tuple[float, float]:
@@ -146,16 +146,20 @@ def pillow_image_to_masks(image_cp: cp.ndarray) -> tuple[cp.ndarray, cp.ndarray]
 	"""
 	Convert a Pillow RGBA image to cupy masks for blending.
 	"""
+	#stream = cp.cuda.Stream()
+	#with stream:
+	
 	# convert RGBA to GBRA
 	image_cp = image_cp[:, :, [2, 1, 0, 3]]  # RGBA to BGRA
 	alpha = image_cp[:, :, 3]
-	mask = alpha[:, :, cp.newaxis] / 255.0
-
+	mask = alpha[:, :, cp.newaxis] # / 255.0
 	image_cp = image_cp[:, :, :3]  # Remove alpha channel
-	inverse_mask = cp.ones((720, 1280, 3), dtype=cp.float32)
+	inverse_mask = cp.ones((720, 1280, 3), dtype=cp.float16)
 	inverse_mask -= mask
 	#inverse_mask = inverse_mask / 255.0  # divide another time by 255 to directly apply to frame
-	mask = image_cp /255.0 * (1 - inverse_mask)
+	mask = image_cp  * (1 - inverse_mask)
+
+	#stream.synchronize()
 
 	return mask, inverse_mask
 
@@ -201,19 +205,16 @@ def generate_annotation_overlay(static_overlay: StaticOverlay, overlay_settings:
 	stream = cp.cuda.Stream()
 	with stream:
 		image_cp = cp.asarray(image)
-		image_cp = cupyx.scipy.ndimage.zoom(
-			image_cp,
-			(1/aaf, 1/aaf, 1),
-			order=1,
-		)
+		image_cp = image_cp / cp.array(255.0, dtype=cp.float16)
+		if aaf>1:
+			image_cp = image_cp.reshape((HEIGHT, aaf, WIDTH, aaf, 4)).mean(axis=(1, 3))		
+
+		mask, inverse_mask = pillow_image_to_masks(image_cp)
+
+		cp.copyto(static_overlay.mask, mask)
+		cp.copyto(static_overlay.inverse_mask, inverse_mask)
+		cp.get_default_memory_pool().free_all_blocks()
 	stream.synchronize()
-	print(f"Resizing overlay took {time.time()-start:.3f} seconds")
-
-
-	mask, inverse_mask = pillow_image_to_masks(image_cp)
-
-	cp.copyto(static_overlay.mask, mask)
-	cp.copyto(static_overlay.inverse_mask, inverse_mask)
 	print("Total overlay generation took {:.3f} seconds".format(time.time() - start))
 
 
@@ -230,15 +231,15 @@ def generate_recording_overlay(camera_name: str, filename: str) -> Image.Image:
 
 	"""
 	# Create a blank image with transparent background
-	anti_aliasing_factor = 4
+	anti_aliasing_factor = 1
 	aaf = anti_aliasing_factor
 	image = Image.new("RGBA", (WIDTH*aaf, HEIGHT*aaf), (0, 0, 0, 0))
 	draw = ImageDraw.Draw(image)
 
 	## # Load a font
 	## font_path = "arial.ttf"  # Update this path to a valid font file on your system
-	font_size = 24
-	## font = ImageFont.truetype(font_path, font_size)
+	font_size = 20
+	font = ImageFont.truetype("OpenSans-Regular.ttf", font_size*aaf)
 
 	# Get the current timestamp
 	year = datetime.datetime.now().strftime("%Y-%m-%d")
@@ -255,6 +256,7 @@ def generate_recording_overlay(camera_name: str, filename: str) -> Image.Image:
 		"fill": text_color,
 		"stroke_width": 2*aaf,
 		"stroke_fill": stroke_color,
+		"font": font,
 	}
 	draw.text((p, p), f"{year}", anchor="lt", **text_kwargs)
 	draw.text((WIDTH*aaf - p, p), f"{time_string}", anchor="rt", **text_kwargs)
@@ -263,7 +265,7 @@ def generate_recording_overlay(camera_name: str, filename: str) -> Image.Image:
 
 	draw.line((10*aaf, 10*aaf, 100*aaf, 100*aaf), fill="#0f0", width=2*aaf)
 
-	image = image.resize((WIDTH, HEIGHT))
+	#image = image.resize((WIDTH, HEIGHT))
 
 	return image
 
@@ -284,6 +286,8 @@ def generate_recording_overlays_and_feed_to_alternating_frame_store(
 		# convert overlay_image to cupy array
 		with stream:
 			image_cp = cp.asarray(overlay_image)
+			image_cp = image_cp / 255.0
+			image_cp = image_cp.astype(cp.float16)
 			overlay_masked, inverse_mask = pillow_image_to_masks(image_cp)
 		stream.synchronize()
 		recording_mask.store_frame(overlay_masked)
