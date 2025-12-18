@@ -52,8 +52,8 @@
       @click="handleSelect" @mouseover="handleMouseOver" ref="stageRef">
       <v-layer>
         <!-- Background image -->
-        <v-image v-if="konva_task == 'overlay' || konva_task == 'pip'"
-          :config="{ x: 0, y: 0, width: configKonva.width, height: configKonva.height, image: imageObj }" />
+        <!--v-image v-if="konva_task == 'overlay' || konva_task == 'pip'"
+          :config="{ x: 0, y: 0, width: configKonva.width, height: configKonva.height, image: imageObj }" /-->
 
         <!-- Elements for pip mode -->
         <!--v-image v-if="konva_task == 'pip'"
@@ -65,12 +65,12 @@
           @mousedown="(e) => handlePipHandleDown(e, 'br')"></v-circle>
 
         <!-- Elements for pbp mode -->
-        <v-image v-if="konva_task == 'pbp'"
+        <!--v-image v-if="konva_task == 'pbp'"
           :crop="{ x: 0, y: 0, width: configKonva.width, height: configKonva.height }"
           :config="{ x: 0, y: 0, width: configKonva.width, height: configKonva.height, image: imageObj, cursor: 'grab' }" />
         <v-image v-if="konva_task == 'pbp'"
           :crop="{ x: 0, y: pbp_positions.y_bottom, width: configKonva.width, height: configKonva.height - pbp_positions.height_top }"
-          :config="{ x: 0, y: pbp_positions.height_top, width: configKonva.width, height: configKonva.height - pbp_positions.height_top, cursor: 'grab' }" />
+          :config="{ x: 0, y: pbp_positions.height_top, width: configKonva.width, height: configKonva.height - pbp_positions.height_top, cursor: 'grab' }" /-->
         <!-- Draggable split arrow for pbp mode (vertical only) -->
         <!-- arrow positioned at (0, height_top) with local points at y=0 to avoid double movement -->
         <v-arrow v-if="konva_task == 'pbp'" :config="{

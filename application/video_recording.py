@@ -49,10 +49,10 @@ class VariableFPSEncoder:
 			'nvvidconv ! video/x-raw(memory:NVMM),format=NV12 ! '
 			'nvv4l2h265enc maxperf-enable=1 insert-sps-pps=true !'
 			'h265parse !'
-		#	'mp4mux !'
-		#	f'filesink location={output_file}'
-			"rtph265pay pt=96 ! "
-			"udpsink host=10.0.0.255 port=5000 buffer-size=1024"
+			'mp4mux !'
+			f'filesink location={output_file}'
+		#	"rtph265pay pt=96 ! "
+		#	"udpsink host=10.0.0.255 port=5000 buffer-size=1024"
 		)
 		print(f"\n\n\n{pipeline_str}\n\n\n")
 		self.pipeline = Gst.parse_launch(pipeline_str)
@@ -104,22 +104,21 @@ class VideoRecorder:
 	The rotation will be managed by an external class.
 	"""
 
-	def __init__(self, filename, frame_store, recording_mask, recording_mask_inverse):
+	def __init__(self, button_settings, frame_store, recording_mask, recording_mask_inverse):
 		"""
 		Initialize the VideoRecorder with a frame store and output filename.
 		"""
 		self.frame_store = frame_store
 		self.recording_mask = recording_mask
 		self.recording_mask_inverse = recording_mask_inverse
-		self.filename = filename
-		self.writer = VariableFPSEncoder(1280, 720, pix_fmt="BGR", output_file=filename)
-		logger.info(f"VideoRecorder initialized to write to {self.filename}")
+		self.button_settings = button_settings
+		self.writer = None  # VariableFPSEncoder(1280, 720, pix_fmt="BGR", output_file=filename)
+		logger.info(f"VideoRecorder initialized")
 	
 	def start_recording(self, terminate_event):
 		"""
 		Start recording video frames to the specified file.
 		"""
-		logger.info(f"Starting video recording to {self.filename}")
 		start = None
 		stream = cp.cuda.Stream()
 		second = 0
@@ -130,6 +129,17 @@ class VideoRecorder:
 			with self.frame_store.condition:
 				self.frame_store.condition.wait()
 			idle_time += time.time() - start
+			if self.button_settings["recording_filename"] and self.writer is None:
+				filename = self.button_settings["recording_filename"]
+				self.writer = VariableFPSEncoder(1280, 720, pix_fmt="BGR", output_file=filename)
+				logger.info(f"VideoRecorder started writing to {filename}")
+				self.idle_time = 0
+			if not self.button_settings["recording_filename"] and self.writer is not None:
+				self.writer.close()
+				logger.info(f"VideoRecorder stopped writing.")
+				self.writer = None
+			if self.writer is None:
+				continue
 			fps += 1
 			if second != int(time.time()):
 				second = int(time.time())
@@ -141,15 +151,13 @@ class VideoRecorder:
 			inverse_mask = self.recording_mask_inverse.get_latest_frame()
 			with stream:
 				frame = frame * inverse_mask + mask
+				frame = frame * 255.0
+				frame = frame.astype(cp.int8)
 			stream.synchronize()
+			frame = cp.asnumpy(frame)
 			self.writer.push_frame(frame)
 			if start is None:
 				start = time.time()
-			if time.time() - start > 60:
-				logger.info("Recorded 600 frames, stopping for demo purposes.")
-				self.writer.close()
-				terminate_event.set()
-				break
 
 
 if __name__ == "__main__":

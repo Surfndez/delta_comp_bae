@@ -21,6 +21,9 @@ python3 main_numpy.py
 # end::usage[]
 """
 
+import namedthreads
+namedthreads.patch()
+
 import asyncio
 import base64
 import json
@@ -31,7 +34,7 @@ import threading
 import time
 
 from faststream.nats.fastapi import NatsBroker
-#from nvjpeg import NvJpeg
+from nvjpeg import NvJpeg
 
 import cupy as cp
 import cupyx
@@ -39,6 +42,7 @@ import cupyx.scipy.ndimage
 import cv2
 import nats
 import numpy as np
+import websockets.asyncio.client
 
 from overlay_generation import generate_recording_overlays_and_feed_to_alternating_frame_store, StaticOverlay, generate_annotation_overlay
 from video_recording import VideoRecorder
@@ -61,6 +65,7 @@ logger.addHandler(console_handler)
 
 # global controls
 TERMINATE = threading.Event()
+RECORDING_OVERLAY_UPDATE_EVENT = threading.Event()
 
 current_web_stream = "video0"
 current_pip_settings = {
@@ -87,6 +92,9 @@ button_settings = {
 	"zoom_level": 1,
 	"zoom_center_x": 640,
 	"zoom_center_y": 360,
+	"invert_colors": False,
+	"recording": False,
+	"current_web_stream": current_web_stream,
 }
 
 
@@ -118,6 +126,7 @@ class AlternatingFrameStore:
 		self.stream = cp.cuda.Stream()
 		self.event_generated = 0
 		self.condition = threading.Condition()
+		self.async_condition = asyncio.Condition()
 		self.count = 0
 
 	def store_frame(self, frame):
@@ -129,7 +138,10 @@ class AlternatingFrameStore:
 				cp.copyto(self.slot_a, frame)
 			else:
 				cp.copyto(self.slot_b, frame)
-		self.stream.synchronize()  # first finish to copy the new frame ...
+		#self.stream.synchronize()  # first finish to copy the new frame ...
+		thread = threading.Thread(target=self.stream.synchronize)
+		thread.start()
+		thread.join()
 
 		with self.stream:
 			if not self.slot_a_active:
@@ -142,6 +154,13 @@ class AlternatingFrameStore:
 		self.count = (self.count + 1) % 256
 		with self.condition:
 			self.condition.notify_all()
+		async def notify_async():
+			async with self.async_condition:
+				self.async_condition.notify_all()
+		try:
+			asyncio.get_running_loop().run_until_complete(notify_async())
+		except RuntimeError:
+			asyncio.run(notify_async())
 
 	def get_latest_frame(self):
 		"""
@@ -201,6 +220,8 @@ def capture_frames(video_node, frame_store):
 			with frame_store.stream:
 				frame = cp.asarray(numpyframe)
 				frame = frame / cp.array(255.0, dtype=cp.float16)
+				if button_settings["invert_colors"]:
+					frame = 1.0 - frame
 				if not video_node in temporary_web_settings.keys():
 					active_overlay = overlay
 				else:
@@ -231,8 +252,10 @@ async def async_send_frames(driver_frame, recording_mask, recording_mask_inverse
 	encoding = 0
 	sending = 0
 	stream = cp.cuda.Stream()
-	max_fps = 25
-	async with NatsBroker(drain_timeout=10, flush_timeout=10, pending_size=1000) as broker:
+	max_fps = 30
+	even = False
+	#async with NatsBroker(drain_timeout=10, flush_timeout=10, pending_size=1000) as broker:
+	async with websockets.asyncio.client.connect("ws://127.0.0.1:8888/video_ws", ping_timeout=None) as websocket:
 		while not TERMINATE.is_set():
 			new_second = int(time.time())
 			if new_second != second:
@@ -249,16 +272,21 @@ async def async_send_frames(driver_frame, recording_mask, recording_mask_inverse
 			# logger.info("Sending frames")
 			start = time.time()
 			with driver_frame.condition:
-				if not driver_frame.condition.wait(timeout=1):
+				if not driver_frame.condition.wait(timeout=0.25):
+					await asyncio.sleep(0.001)
 					continue
+			#async with driver_frame.async_condition:
+			#	if not await driver_frame.async_condition.wait():
+			#		continue
 			idle_time += time.time() - start
 			if fps >= max_fps:
+				even = False  # send the next frame afte hitting max_fps
+				continue
+			even = not even
+			if not even:
 				continue
 			fps += 1
 			cam_id = 0
-		#	even = not even
-		#	if not even:
-		#		continue
 			with stream:
 				frame = driver_frame.get_latest_frame()
 				mask = recording_mask.get_latest_frame()
@@ -273,13 +301,14 @@ async def async_send_frames(driver_frame, recording_mask, recording_mask_inverse
 			start = time.time()
 			# encode frame to jpeg
 			encoded = nj.encode(frame, 80)
-			stored_frame = base64.b64encode(encoded).decode("utf-8")
+			#stored_frame = base64.b64encode(encoded).decode("utf-8")
 			encoding += time.time() - start
 			start = time.time()
-			subject = f"cam_streaming.stream_frame.{cam_id}"
-			message = json.dumps({"cam_id": cam_id, "frame": stored_frame})
-			length += len(message)
-			await broker.publish(message, subject=subject)
+			#subject = f"cam_streaming.stream_frame.{cam_id}"
+			#message = json.dumps({"cam_id": cam_id, "frame": stored_frame})
+			#length += len(message)
+			#await broker.publish(message, subject=subject)
+			await websocket.send(encoded)
 			sending += time.time() - start
 
 
@@ -306,6 +335,7 @@ async def async_subscribe_settings():
 		if erg != current_web_stream and erg != "none":
 			logger.info(f"Received new current cam stream: {erg}")
 			current_web_stream = erg
+			button_settings["current_web_stream"] = erg
 
 		# request pip settings
 		erg = await broker.request("", "cam_settings.get_cam_pip_settings")
@@ -353,6 +383,7 @@ async def async_subscribe_settings():
 	async def handle_subscribe_cam_stream(msg):
 		global current_web_stream
 		current_web_stream = json.loads(msg.data.decode())["stream"]
+		button_settings["current_web_stream"] = current_web_stream
 		logger.info(f"Received new current cam stream: {current_web_stream}")
 	sub = await nc.subscribe("cam_streaming.subscribe_cam_stream", cb=handle_subscribe_cam_stream)
 
@@ -408,8 +439,8 @@ def display_driver_frame(driver_frame, recording_mask, recording_mask_inverse):
 				frame = frame + mask
 			frame = frame.astype(cp.float32)
 			# copy frame in full_frame
-			#cp.copyto(full_frame[40:760, 0:1280, :], frame)
-			cp.copyto(full_frame[0:720, 0:1280, :], frame)
+			cp.copyto(full_frame[40:760, 0:1280, :], frame)
+			#cp.copyto(full_frame[0:720, 0:1280, :], frame)
 		stream.synchronize()
 		frame = cp.asnumpy(full_frame)
 		cv2.imshow("Driver_Window", frame)
@@ -455,8 +486,10 @@ def poll_button_press():
 						try:
 							current_web_stream = VIDEO_NODES[(VIDEO_NODES.index(current_web_stream) + 1) % len
 							(VIDEO_NODES)]
+							button_settings["current_web_stream"] = current_web_stream
 						except ValueError:
 							pass
+						RECORDING_OVERLAY_UPDATE_EVENT.set()
 					elif button[0] == "view":
 						if current_web_stream in VIDEO_NODES:
 							current_web_stream = "pip"
@@ -464,6 +497,8 @@ def poll_button_press():
 							current_web_stream = "pbp"
 						else:
 							current_web_stream = VIDEO_NODES[0]
+						button_settings["current_web_stream"] = current_web_stream
+						RECORDING_OVERLAY_UPDATE_EVENT.set()
 					elif button[0] == "dim":
 						button_settings["current_brighness_step"] = (
 							button_settings["current_brighness_step"] + 1
@@ -515,6 +550,11 @@ def poll_button_press():
 							center_y = min(center_y, 720 - math.ceil(360/zl))
 							button_settings["zoom_center_y"] = center_y
 						print(f"Zoom center: ({button_settings['zoom_center_x']}, {button_settings['zoom_center_y']})")
+					elif button[0] == "pol":
+						button_settings["invert_colors"] = not button_settings["invert_colors"]
+					elif button[0] == "rec":
+						button_settings["recording"] = not button_settings["recording"]
+						RECORDING_OVERLAY_UPDATE_EVENT.set()
 				else:
 					logger.warn(f"Button {button[0]} released")
 					buttons[button[0]] = "1"
@@ -525,7 +565,7 @@ def main():  # noqa: PLR0912, PLR0915
 	"""
 	Main function to setup and start the application.
 	"""
-	global frame_display_delay
+	global frame_display_delay, current_web_stream
 	logger.info("Starting the application...")
 
 	# Initialize video capture for multiple cameras
@@ -549,12 +589,12 @@ def main():  # noqa: PLR0912, PLR0915
 	pip_frame = cp.zeros((720, 1280, 3), dtype=cp.float16)
 
 	# Start the application threads
-#	threading.Thread(
-#		target=deasync_send_frames,
-#		args=(driver_frame, recording_mask, recording_mask_inverse),
-#		name="WebStreaming",
-#		daemon=True,
-#	).start()
+	threading.Thread(
+		target=deasync_send_frames,
+		args=(driver_frame, recording_mask, recording_mask_inverse),
+		name="WebStreaming",
+		daemon=True,
+	).start()
 	threading.Thread(
 		target=display_driver_frame,
 		args=(driver_frame, recording_mask, recording_mask_inverse),
@@ -568,7 +608,7 @@ def main():  # noqa: PLR0912, PLR0915
 	).start()
 	threading.Thread(
 		target=generate_recording_overlays_and_feed_to_alternating_frame_store,
-		args=(recording_mask, recording_mask_inverse, "Camera 0", "recording_cam0.mp4", TERMINATE),
+		args=(recording_mask, recording_mask_inverse, button_settings, RECORDING_OVERLAY_UPDATE_EVENT, TERMINATE),
 		name="RecordingOverlay",
 		daemon=True,
 	).start()
@@ -577,7 +617,7 @@ def main():  # noqa: PLR0912, PLR0915
 		args=(),
 		name="poll_button_press",
 	).start()
-	dirver_display_recorder = VideoRecorder("driver_display.mp4", driver_frame, recording_mask, recording_mask_inverse)
+	dirver_display_recorder = VideoRecorder(button_settings, driver_frame, recording_mask, recording_mask_inverse)
 	threading.Thread(
 		target=dirver_display_recorder.start_recording,
 		args=(TERMINATE,),
@@ -664,8 +704,11 @@ def main():  # noqa: PLR0912, PLR0915
 
 
 			# build the pip frame
-			first_frame = frames[VIDEO_NODES.index(pip_settings["main_cam"])]
-			second_frame = frames[VIDEO_NODES.index(pip_settings["sub_cam"])]
+			try:
+				first_frame = frames[VIDEO_NODES.index(pip_settings["main_cam"])]
+				second_frame = frames[VIDEO_NODES.index(pip_settings["sub_cam"])]
+			except KeyError:
+				logger.error("Failed to load pip settings")
 
 			h, w, _ = second_frame.shape
 			try:

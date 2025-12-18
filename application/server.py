@@ -26,13 +26,19 @@ fs_utils.to_camelcase = lambda x: x  # Disable camelcase conversion in asyncapi
 
 from contextlib import asynccontextmanager
 
+import asyncio
+import base64
+import json
 import logging
+import nats
+import time
 
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocket
 from fastapi.staticfiles import StaticFiles
 from faststream.asyncapi import get_app_schema, get_asyncapi_html
 from faststream.nats.fastapi import Logger, NatsBroker, NatsRouter
-from starlette.responses import FileResponse, HTMLResponse
+from fastapi.requests import Request
+from starlette.responses import FileResponse, HTMLResponse, StreamingResponse
 
 import uvicorn
 
@@ -104,6 +110,65 @@ async def test_send(*args):
 	await broker.publish("Hi!", "public")
 
 
+
+class FrameStore:
+	"""
+	A simple in-memory store for video frames.
+	"""
+
+	def __init__(self):
+		self.frame = None
+		self.event = asyncio.Event()
+	
+	def receive_frame(self, frame: bytes):
+		"""
+		Store a new frame and notify any waiting consumers.
+		"""
+		self.frame = frame
+		self.event.set()
+
+frame_store = FrameStore()
+
+
+@app.websocket("/video_ws")
+async def websocket_endpoint(websocket: WebSocket):
+	await websocket.accept()
+	while True:
+		frame = await websocket.receive()
+		try:
+			frame_store.receive_frame(frame=frame["bytes"])
+		except KeyError:
+			print(frame)
+			break
+
+
+async def send_frames(request):
+	while not await request.is_disconnected():
+		await frame_store.event.wait()
+		frame_store.event.clear()
+		yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + frame_store.frame + b"\r\n"
+	print(f"Request {request} disconnected from video stream")
+	return
+
+
+@app.get("/video")
+async def get_video(request: Request):
+	"""
+	Serve the driver window as MJPEG stream.
+	"""
+	print("Got now video request:", request)
+	return StreamingResponse(
+		send_frames(request),
+		status_code=206,
+		headers={
+			"Cache-Control": "no-cache, private",
+			"Pragma": "no-cache",
+		},
+		media_type="multipart/x-mixed-replace;boundary=frame",
+	)
+	
+
+
 @app.get("/config/{page}")
 async def read_index():
 	"""
@@ -125,4 +190,4 @@ app.mount("/", StaticFiles(directory="../frontend/dist/", html=True), name="stat
 
 
 if __name__ == "__main__":
-	uvicorn.run("__main__:app", host="0.0.0.0", port=8888, log_level="warning", reload=False)  # noqa: S104
+	uvicorn.run("__main__:app", host="0.0.0.0", port=8888, log_level="warning", reload=False, ws_ping_timeout=None)  # noqa: S104

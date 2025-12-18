@@ -59,8 +59,10 @@
 			</div>
 		</div>
 
-
-		<KonvaEdit class="mt-2" konva_task="pbp" ref="konva_edit" />
+		<div>
+			<KonvaEdit class="mt-2" konva_task="pbp" ref="konva_edit" />
+			<img src="http://bae-new:8888/video" style="position: relative; top: -720px; z-index: -1" />
+		</div>
 
 		<Dialog :open="error_message!=''" class="relative z-50">
 			<div class="fixed inset-0 flex w-screen items-center justify-center p-4 bg-black/50">

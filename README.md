@@ -27,9 +27,12 @@ wmctrl -r "Driver_Window" -b toggle,fullscreen,above,maximized_vert,maximized_ho
 usermod -a -G gpio bae
 apt install nvidia-jetpack deepstream-7.1
 apt install python3-pip python3-opencv
-pip3 install fastapi faststream[nats]
+pip3 install fastapi faststream[nats] websockets
 pip3 install cupy-cuda12x "numpy<2"
+PATH=$PATH:/usr/local/cuda-12.6/bin pip3 install pynvjpeg
 
+optional:
+pip3 install namedthreads
 ```
 
 ### :sparkles: Key Features

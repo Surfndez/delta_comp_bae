@@ -263,7 +263,7 @@ def generate_recording_overlay(camera_name: str, filename: str) -> Image.Image:
 	draw.text((WIDTH*aaf // 2, p), f"{camera_name}", anchor="mt", **text_kwargs)
 	draw.text((WIDTH*aaf // 2, HEIGHT*aaf - p), f"{filename}", anchor="mb", **text_kwargs)
 
-	draw.line((10*aaf, 10*aaf, 100*aaf, 100*aaf), fill="#0f0", width=2*aaf)
+	#draw.line((10*aaf, 10*aaf, 100*aaf, 100*aaf), fill="#0f0", width=2*aaf)
 
 	#image = image.resize((WIDTH, HEIGHT))
 
@@ -273,8 +273,8 @@ def generate_recording_overlay(camera_name: str, filename: str) -> Image.Image:
 def generate_recording_overlays_and_feed_to_alternating_frame_store(
 	recording_mask,
 	recording_mask_inverse,
-	camera_name: str,
-	filename: str,
+	button_settings,
+	RECORDING_OVERLAY_UPDATE_EVENT,
 	terminate_event,
 ):
 	"""
@@ -282,7 +282,15 @@ def generate_recording_overlays_and_feed_to_alternating_frame_store(
 	"""
 	stream = cp.cuda.Stream()
 	while not terminate_event.is_set():
-		overlay_image = generate_recording_overlay(camera_name, filename)
+		if button_settings["recording"]:
+			if not filename:
+				filename = f'rec_{datetime.datetime.utcnow().strftime("%Y-%m-%d_%H-%M-%S")}.mp4'
+				button_settings["recording_filename"] = filename
+		else:
+			filename = ""
+			button_settings["recording_filename"] = filename
+		cam = button_settings["current_web_stream"]
+		overlay_image = generate_recording_overlay(cam, filename)
 		# convert overlay_image to cupy array
 		with stream:
 			image_cp = cp.asarray(overlay_image)
@@ -293,7 +301,9 @@ def generate_recording_overlays_and_feed_to_alternating_frame_store(
 		recording_mask.store_frame(overlay_masked)
 		recording_mask_inverse.store_frame(inverse_mask)
 		logger.info("Stored new overlay frame")
-		time.sleep(1 - time.time() % 1)  # wait until the next full second
+		if RECORDING_OVERLAY_UPDATE_EVENT.is_set():
+			RECORDING_OVERLAY_UPDATE_EVENT.clear()
+		RECORDING_OVERLAY_UPDATE_EVENT.wait(1 - time.time() % 1)  # wait until the next full second or update event
 
 
 def generate_test_overlay_and_save():

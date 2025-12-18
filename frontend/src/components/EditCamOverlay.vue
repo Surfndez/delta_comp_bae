@@ -46,7 +46,10 @@
 
 		
 		<h2>Overlay Editor</h2>
-		<KonvaEdit class="mt-2" ref="konva_edit" />
+		<div>
+			<KonvaEdit class="mt-2" ref="konva_edit" />
+			<img src="http://bae-new:8888/video" style="position: relative; top: -720px; z-index: -1" />
+		</div>
 
 		<Dialog :open="error_message!=''" class="relative z-50">
 			<div class="fixed inset-0 flex w-screen items-center justify-center p-4 bg-black/50">
@@ -127,7 +130,7 @@
 
 			await this.loadOverlaySettings();
 			// Subscribe to cam stream
-			this.cam_stream_subscription = conn.subscribe("cam_streaming.stream_frame.0", {
+			/*this.cam_stream_subscription = conn.subscribe("cam_streaming.stream_frame.0", {
 				callback: (err, msg) => {
 					if (err) {
 						console.error("Error receiving message:", err)
@@ -151,7 +154,8 @@
 					this.$refs.konva_edit.imageObj.src = this.frame_url_element
 					//console.log(window.imageObj)
 				},
-			})
+			})*/
+			//this.$refs.konva_edit.imageObj.src = "http://bae-new:8888/video"
 		},
 		beforeUnmount() {
 			if (this.cam_stream_subscription != null) {
