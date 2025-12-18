@@ -63,4 +63,10 @@ ignore = [
 	"PLW0603",  # Allow global state
 	"UP045",  # Allow Optional type for distinguishment betweenvalue None and undefined values with asyncAPI
 	"N815",  # "Allow mixedCase variables for API definition as these messages come from JS
+	"SIM108",  # Dont enforce ternary operators
+
+	"C416",
+	"PLR1714",
+	"S605",
+	"S607",
 ]

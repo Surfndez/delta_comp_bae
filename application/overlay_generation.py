@@ -11,18 +11,18 @@ Following information will be shown:
 - Filename of the current recording
 """
 
+from dataclasses import dataclass
+
 import datetime
-import math
 import logging
+import math
 import time
 
-from dataclasses import dataclass
 from PIL import Image, ImageDraw, ImageFont
 
 import cupy as cp
 import cv2
 import numpy as np
-import cupyx.scipy.ndimage
 
 logger = logging.getLogger(__name__)
 
@@ -36,12 +36,14 @@ class StaticOverlay:
 	A mostly static overlay image with its corresponding masks for blending.
 	It will only update verry occasionally and therefor doesn't need explicit update synchronization with other tasks.
 	"""
+
 	mask: cp.ndarray = cp.zeros((WIDTH, HEIGHT, 3), dtype=cp.float16)
 	inverse_mask: cp.ndarray = cp.zeros((WIDTH, HEIGHT, 3), dtype=cp.float16)
 
 
 def unit_vector(x1: float, y1: float, x2: float, y2: float) -> tuple[float, float]:
-	"""Compute the unit vector from point (x1, y1) to point (x2, y2).
+	"""
+	Compute the unit vector from point (x1, y1) to point (x2, y2).
 
 	Args:
 		x1 (float): X-coordinate of the starting point.
@@ -51,6 +53,7 @@ def unit_vector(x1: float, y1: float, x2: float, y2: float) -> tuple[float, floa
 
 	Returns:
 		tuple[float, float]: Unit vector (ux, uy) in the direction from (x1, y1) to (x2, y2).
+
 	"""
 	# Step 1: Compute the direction vector from tail (x1, y1) to tip (x2, y2)
 	dx = x2 - x1
@@ -66,8 +69,10 @@ def unit_vector(x1: float, y1: float, x2: float, y2: float) -> tuple[float, floa
 	# Step 4: Return the unit vector as a tuple
 	return ux, uy
 
+
 def perpendicular_vector(ux: float, uy: float) -> tuple[float, float]:
-	"""Compute the vector perpendicular to a given unit vector, rotated 90 degrees counterclockwise.
+	"""
+	Compute the vector perpendicular to a given unit vector, rotated 90 degrees counterclockwise.
 
 	Args:
 		ux (float): X-component of the unit vector.
@@ -75,13 +80,14 @@ def perpendicular_vector(ux: float, uy: float) -> tuple[float, float]:
 
 	Returns:
 		tuple[float, float]: Perpendicular unit vector (-uy, ux).
-	"""
 
+	"""
 	# Rotating the direction vector 90 degrees counterclockwise:
 	# (ux, uy) --> (-uy, ux)
 	return -uy, ux
 
-def calculate_arrow_polygon(
+
+def calculate_arrow_polygon(  # noqa: PLR0913
 	x1: float,
 	y1: float,
 	x2: float,
@@ -103,6 +109,7 @@ def calculate_arrow_polygon(
 
 	Returns:
 		A tuple of 7 (x, y) points forming the arrow polygon.
+
 	"""
 	# Step 1: Get unit direction vector and perpendicular vector
 	ux, uy = unit_vector(x1, y1, x2, y2)
@@ -136,30 +143,27 @@ def calculate_arrow_polygon(
 	p5 = (x2, y2)
 
 	# Step 7: Convert points from float to int and return the polygon
-	return tuple(map(
-		lambda p: (int(round(p[0])), int(round(p[1]))),
-		[p1, p2, p3, p4, p5, p6, p7],
-	))
+	return tuple((round(p[0]), round(p[1])) for p in [p1, p2, p3, p4, p5, p6, p7])
 
 
 def pillow_image_to_masks(image_cp: cp.ndarray) -> tuple[cp.ndarray, cp.ndarray]:
 	"""
 	Convert a Pillow RGBA image to cupy masks for blending.
 	"""
-	#stream = cp.cuda.Stream()
-	#with stream:
-	
+	# stream = cp.cuda.Stream()
+	# with stream:
+
 	# convert RGBA to GBRA
 	image_cp = image_cp[:, :, [2, 1, 0, 3]]  # RGBA to BGRA
 	alpha = image_cp[:, :, 3]
-	mask = alpha[:, :, cp.newaxis] # / 255.0
+	mask = alpha[:, :, cp.newaxis]  # / 255.0
 	image_cp = image_cp[:, :, :3]  # Remove alpha channel
 	inverse_mask = cp.ones((720, 1280, 3), dtype=cp.float16)
 	inverse_mask -= mask
-	#inverse_mask = inverse_mask / 255.0  # divide another time by 255 to directly apply to frame
-	mask = image_cp  * (1 - inverse_mask)
+	# inverse_mask = inverse_mask / 255.0  # divide another time by 255 to directly apply to frame
+	mask = image_cp * (1 - inverse_mask)
 
-	#stream.synchronize()
+	# stream.synchronize()
 
 	return mask, inverse_mask
 
@@ -175,39 +179,48 @@ def generate_annotation_overlay(static_overlay: StaticOverlay, overlay_settings:
 	anti_aliasing_factor = 4
 	aaf = anti_aliasing_factor
 	# Create a blank image with transparent background
-	image = Image.new("RGBA", (WIDTH*aaf, HEIGHT*aaf), (0, 0, 0, 0))
+	image = Image.new("RGBA", (WIDTH * aaf, HEIGHT * aaf), (0, 0, 0, 0))
 	draw = ImageDraw.Draw(image, mode="RGBA")
 	draw.fontmode = "L"
-	#draw.font = font
+	# draw.font = font
 
 	for element in overlay_settings:
 		e = element
 		match element["type"]:
 			case "line":
-				draw.line([p*aaf for p in element["points"]], fill=element["stroke"], width=element["strokeWidth"]*aaf)
+				draw.line(
+					[p * aaf for p in element["points"]],
+					fill=element["stroke"],
+					width=element["strokeWidth"] * aaf,
+				)
 			case "text":
-				font = ImageFont.truetype("OpenSans-Regular.ttf", e["fontSize"]*aaf)
-				draw.text((e["x"]*aaf, e["y"]*aaf), e["text"], fill=e["fill"], font_size=e["fontSize"]*aaf, font=font)
-				#draw.text((e["x"], e["y"]), e["text"], fill=(0, 0, 0, 255), font_size=e["fontSize"], stroke_width=0)  # , font=font)
+				font = ImageFont.truetype("OpenSans-Regular.ttf", e["fontSize"] * aaf)
+				draw.text(
+					(e["x"] * aaf, e["y"] * aaf),
+					e["text"],
+					fill=e["fill"],
+					font_size=e["fontSize"] * aaf,
+					font=font,
+				)
 			case "arrow":
 				polygon = calculate_arrow_polygon(
-					x1=element["points"][0]*aaf,
-					y1=element["points"][1]*aaf,
-					x2=element["points"][2]*aaf,
-					y2=element["points"][3]*aaf,
-					arrowhead_height=int(5+ e["strokeWidth"]*aaf * 2.5),
-					tail_thickness=e["strokeWidth"]*aaf,
+					x1=element["points"][0] * aaf,
+					y1=element["points"][1] * aaf,
+					x2=element["points"][2] * aaf,
+					y2=element["points"][3] * aaf,
+					arrowhead_height=int(5 + e["strokeWidth"] * aaf * 2.5),
+					tail_thickness=e["strokeWidth"] * aaf,
 				)
 				draw.polygon(polygon, fill=element["fill"])
 
 	start = time.time()
-	#image = image.resize((WIDTH, HEIGHT))
+	# image = image.resize((WIDTH, HEIGHT))
 	stream = cp.cuda.Stream()
 	with stream:
 		image_cp = cp.asarray(image)
 		image_cp = image_cp / cp.array(255.0, dtype=cp.float16)
-		if aaf>1:
-			image_cp = image_cp.reshape((HEIGHT, aaf, WIDTH, aaf, 4)).mean(axis=(1, 3))		
+		if aaf > 1:
+			image_cp = image_cp.reshape((HEIGHT, aaf, WIDTH, aaf, 4)).mean(axis=(1, 3))
 
 		mask, inverse_mask = pillow_image_to_masks(image_cp)
 
@@ -215,7 +228,7 @@ def generate_annotation_overlay(static_overlay: StaticOverlay, overlay_settings:
 		cp.copyto(static_overlay.inverse_mask, inverse_mask)
 		cp.get_default_memory_pool().free_all_blocks()
 	stream.synchronize()
-	print("Total overlay generation took {:.3f} seconds".format(time.time() - start))
+	print(f"Total overlay generation took {time.time() - start:.3f} seconds")
 
 
 def generate_recording_overlay(camera_name: str, filename: str) -> Image.Image:
@@ -233,39 +246,39 @@ def generate_recording_overlay(camera_name: str, filename: str) -> Image.Image:
 	# Create a blank image with transparent background
 	anti_aliasing_factor = 1
 	aaf = anti_aliasing_factor
-	image = Image.new("RGBA", (WIDTH*aaf, HEIGHT*aaf), (0, 0, 0, 0))
+	image = Image.new("RGBA", (WIDTH * aaf, HEIGHT * aaf), (0, 0, 0, 0))
 	draw = ImageDraw.Draw(image)
 
 	## # Load a font
 	## font_path = "arial.ttf"  # Update this path to a valid font file on your system
 	font_size = 20
-	font = ImageFont.truetype("OpenSans-Regular.ttf", font_size*aaf)
+	font = ImageFont.truetype("OpenSans-Regular.ttf", font_size * aaf)
 
 	# Get the current timestamp
 	year = datetime.datetime.now().strftime("%Y-%m-%d")
 	time_string = datetime.datetime.now().strftime("%H:%M:%S")
 
 	# Define text positions
-	p = 10*aaf  # padding
+	p = 10 * aaf  # padding
 
 	# Draw text on the image
 	text_color = (255, 255, 255, 255)  # White color
 	stroke_color = (0, 0, 0, 255)  # Black color for better visibility
 	text_kwargs = {
-		"font_size": font_size*aaf,
+		"font_size": font_size * aaf,
 		"fill": text_color,
-		"stroke_width": 2*aaf,
+		"stroke_width": 2 * aaf,
 		"stroke_fill": stroke_color,
 		"font": font,
 	}
 	draw.text((p, p), f"{year}", anchor="lt", **text_kwargs)
-	draw.text((WIDTH*aaf - p, p), f"{time_string}", anchor="rt", **text_kwargs)
-	draw.text((WIDTH*aaf // 2, p), f"{camera_name}", anchor="mt", **text_kwargs)
-	draw.text((WIDTH*aaf // 2, HEIGHT*aaf - p), f"{filename}", anchor="mb", **text_kwargs)
+	draw.text((WIDTH * aaf - p, p), f"{time_string}", anchor="rt", **text_kwargs)
+	draw.text((WIDTH * aaf // 2, p), f"{camera_name}", anchor="mt", **text_kwargs)
+	draw.text((WIDTH * aaf // 2, HEIGHT * aaf - p), f"{filename}", anchor="mb", **text_kwargs)
 
-	#draw.line((10*aaf, 10*aaf, 100*aaf, 100*aaf), fill="#0f0", width=2*aaf)
+	# draw.line((10*aaf, 10*aaf, 100*aaf, 100*aaf), fill="#0f0", width=2*aaf)
 
-	#image = image.resize((WIDTH, HEIGHT))
+	# image = image.resize((WIDTH, HEIGHT))
 
 	return image
 
@@ -274,17 +287,18 @@ def generate_recording_overlays_and_feed_to_alternating_frame_store(
 	recording_mask,
 	recording_mask_inverse,
 	button_settings,
-	RECORDING_OVERLAY_UPDATE_EVENT,
+	recording_overlay_update_event,
 	terminate_event,
 ):
 	"""
 	Generate overlay images and feed them to the given frame store.
 	"""
 	stream = cp.cuda.Stream()
+	filename = ""
 	while not terminate_event.is_set():
 		if button_settings["recording"]:
 			if not filename:
-				filename = f'rec_{datetime.datetime.utcnow().strftime("%Y-%m-%d_%H-%M-%S")}.mp4'
+				filename = f"rec_{datetime.datetime.utcnow().strftime('%Y-%m-%d_%H-%M-%S')}.mp4"
 				button_settings["recording_filename"] = filename
 		else:
 			filename = ""
@@ -301,9 +315,9 @@ def generate_recording_overlays_and_feed_to_alternating_frame_store(
 		recording_mask.store_frame(overlay_masked)
 		recording_mask_inverse.store_frame(inverse_mask)
 		logger.info("Stored new overlay frame")
-		if RECORDING_OVERLAY_UPDATE_EVENT.is_set():
-			RECORDING_OVERLAY_UPDATE_EVENT.clear()
-		RECORDING_OVERLAY_UPDATE_EVENT.wait(1 - time.time() % 1)  # wait until the next full second or update event
+		if recording_overlay_update_event.is_set():
+			recording_overlay_update_event.clear()
+		recording_overlay_update_event.wait(1 - time.time() % 1)  # wait until the next full second or update event
 
 
 def generate_test_overlay_and_save():
@@ -338,4 +352,4 @@ def generate_test_overlay_per_second_and_display():
 
 if __name__ == "__main__":
 	generate_test_overlay_and_save()
-	#generate_test_overlay_per_second_and_display()
+	# generate_test_overlay_per_second_and_display()

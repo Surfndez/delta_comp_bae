@@ -27,17 +27,13 @@ fs_utils.to_camelcase = lambda x: x  # Disable camelcase conversion in asyncapi
 from contextlib import asynccontextmanager
 
 import asyncio
-import base64
-import json
 import logging
-import nats
-import time
 
 from fastapi import FastAPI, WebSocket
+from fastapi.requests import Request
 from fastapi.staticfiles import StaticFiles
 from faststream.asyncapi import get_app_schema, get_asyncapi_html
 from faststream.nats.fastapi import Logger, NatsBroker, NatsRouter
-from fastapi.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, StreamingResponse
 
 import uvicorn
@@ -110,16 +106,18 @@ async def test_send(*args):
 	await broker.publish("Hi!", "public")
 
 
-
 class FrameStore:
 	"""
 	A simple in-memory store for video frames.
 	"""
 
 	def __init__(self):
+		"""
+		Initialize the FrameStore with an empty frame and an asyncio event.
+		"""
 		self.frame = None
 		self.event = asyncio.Event()
-	
+
 	def receive_frame(self, frame: bytes):
 		"""
 		Store a new frame and notify any waiting consumers.
@@ -127,11 +125,15 @@ class FrameStore:
 		self.frame = frame
 		self.event.set()
 
+
 frame_store = FrameStore()
 
 
 @app.websocket("/video_ws")
 async def websocket_endpoint(websocket: WebSocket):
+	"""
+	Receive video frames via WebSocket and store them in the FrameStore.
+	"""
 	await websocket.accept()
 	while True:
 		frame = await websocket.receive()
@@ -143,12 +145,14 @@ async def websocket_endpoint(websocket: WebSocket):
 
 
 async def send_frames(request):
+	"""
+	Generator function to stream video frames from the FrameStore as MJPEG.
+	"""
 	while not await request.is_disconnected():
 		await frame_store.event.wait()
 		frame_store.event.clear()
 		yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + frame_store.frame + b"\r\n"
 	print(f"Request {request} disconnected from video stream")
-	return
 
 
 @app.get("/video")
@@ -166,7 +170,6 @@ async def get_video(request: Request):
 		},
 		media_type="multipart/x-mixed-replace;boundary=frame",
 	)
-	
 
 
 @app.get("/config/{page}")

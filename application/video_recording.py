@@ -4,37 +4,29 @@ This modules handles the Video Recording functionality.
 It allows starting and stopping video recordings for different camera streams.
 """
 
-import cv2
-import gi
-gi.require_version('Gst', '1.0')
-from gi.repository import Gst
+import logging
 import time
+
+from gi.repository import Gst
+
 import cupy as cp
+import gi
 import numpy as np
 
-
-import logging
-
+gi.require_version("Gst", "1.0")
 
 logger = logging.getLogger(__name__)
 
-#def gst_writer_pipeline_h265(path: str, width: int, height: int) -> str:
-#	pipeline = (
-#		"appsrc is-live=true format=time do-timestamp=true ! "
-#		f"video/x-raw,format=BGR,width={width},height={height} ! "
-#		"queue max-size-buffers=2 leaky=downstream ! "
-#		"videoconvert ! video/x-raw,format=NV12 ! "
-#		"nvvidconv ! video/x-raw(memory:NVMM),format=NV12 ! "
-#		"nvv4l2h265enc maxperf-enable=1 insert-sps-pps=true ! "
-#		"h265parse config-interval=1 ! "
-#		"qtmux ! "
-#		f"filesink location={path} sync=false async=false "
-#	)
-#	print(pipeline)
-
 
 class VariableFPSEncoder:
+	"""
+	Class to encode video frames with variable FPS using GStreamer.
+	"""
+
 	def __init__(self, width, height, pix_fmt="RGB", output_file="output.mp4"):
+		"""
+		Initialize the encoder with given width, height, pixel format, and output file.
+		"""
 		Gst.init(None)
 		self.width = width
 		self.height = height
@@ -43,22 +35,22 @@ class VariableFPSEncoder:
 
 		# GStreamer pipeline string
 		pipeline_str = (
-			f'appsrc name=src is-live=true format=time '
-			f'caps=video/x-raw,format={pix_fmt},width={width},height={height},framerate=0/1 ! '
-			'videoconvert ! video/x-raw,format=NV12 ! '
-			'nvvidconv ! video/x-raw(memory:NVMM),format=NV12 ! '
-			'nvv4l2h265enc maxperf-enable=1 insert-sps-pps=true !'
-			'h265parse !'
-			'mp4mux !'
-			f'filesink location={output_file}'
-		#	"rtph265pay pt=96 ! "
-		#	"udpsink host=10.0.0.255 port=5000 buffer-size=1024"
+			f"appsrc name=src is-live=true format=time "
+			f"caps=video/x-raw,format={pix_fmt},width={width},height={height},framerate=0/1 ! "
+			"videoconvert ! video/x-raw,format=NV12 ! "
+			"nvvidconv ! video/x-raw(memory:NVMM),format=NV12 ! "
+			"nvv4l2h265enc maxperf-enable=1 insert-sps-pps=true !"
+			"h265parse !"
+			"mp4mux !"
+			f"filesink location={output_file}"
+			# "rtph265pay pt=96 ! "
+			# "udpsink host=10.0.0.255 port=5000 buffer-size=1024"
 		)
 		print(f"\n\n\n{pipeline_str}\n\n\n")
 		self.pipeline = Gst.parse_launch(pipeline_str)
-		self.appsrc = self.pipeline.get_by_name('src')
-		caps = Gst.Caps.from_string(f'video/x-raw,format={pix_fmt},width={width},height={height},framerate=0/1')
-		self.appsrc.set_property('caps', caps)
+		self.appsrc = self.pipeline.get_by_name("src")
+		caps = Gst.Caps.from_string(f"video/x-raw,format={pix_fmt},width={width},height={height},framerate=0/1")
+		self.appsrc.set_property("caps", caps)
 		self.pipeline.set_state(Gst.State.PLAYING)
 		self.start_time = time.time()
 		self.frame_count = 0
@@ -83,19 +75,16 @@ class VariableFPSEncoder:
 		buf.pts = pts_ns
 		buf.dts = pts_ns
 		buf.duration = Gst.SECOND // 30  # Duration is just a placeholder
-		self.appsrc.emit('push-buffer', buf)
+		self.appsrc.emit("push-buffer", buf)
 		self.frame_count += 1
 
 	def close(self):
-		self.appsrc.emit('end-of-stream')
-		bus = self.pipeline.get_bus()
-		msg = bus.timed_pop_filtered(
-			Gst.CLOCK_TIME_NONE,
-			Gst.MessageType.EOS | Gst.MessageType.ERROR
-		)
+		"""
+		Finalize the encoding and close the file.
+		"""
+		self.appsrc.emit("end-of-stream")
 		self.pipeline.set_state(Gst.State.NULL)
 		logger.info(f"Encoding complete. {self.frame_count} frames written to {self.output_file}")
-
 
 
 class VideoRecorder:
@@ -113,8 +102,8 @@ class VideoRecorder:
 		self.recording_mask_inverse = recording_mask_inverse
 		self.button_settings = button_settings
 		self.writer = None  # VariableFPSEncoder(1280, 720, pix_fmt="BGR", output_file=filename)
-		logger.info(f"VideoRecorder initialized")
-	
+		logger.info("VideoRecorder initialized")
+
 	def start_recording(self, terminate_event):
 		"""
 		Start recording video frames to the specified file.
@@ -136,7 +125,7 @@ class VideoRecorder:
 				self.idle_time = 0
 			if not self.button_settings["recording_filename"] and self.writer is not None:
 				self.writer.close()
-				logger.info(f"VideoRecorder stopped writing.")
+				logger.info("VideoRecorder stopped writing.")
 				self.writer = None
 			if self.writer is None:
 				continue

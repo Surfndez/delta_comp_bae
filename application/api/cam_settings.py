@@ -7,16 +7,13 @@ from typing import Annotated, Literal, Optional, Required
 
 import json
 import logging
-
 import os.path
 
 from faststream.nats.fastapi import Logger, NatsRouter
 from pydantic import BaseModel, Field
 
 from api.helpers import ExceptionMiddleware, SuccessResponse
-from settings import VIDEO_NODES, CAM_STREAMS, AVAILABLE_CAM_STREAMS
-
-
+from settings import AVAILABLE_CAM_STREAMS, VIDEO_NODES
 
 logger = logging.getLogger(__name__)
 
@@ -138,7 +135,6 @@ async def set_cam_overlay(message: CamOverlay, logger: Logger) -> SuccessRespons
 
 	return-schema: SuccessResponse
 	"""
-	global cam_overlay
 	logger.info("Saving overlay data")
 	cam_overlay[message.cam] = [m.model_dump() for m in message.overlay]
 	print("CAM:", message.cam, "Overlay:", cam_overlay)
@@ -303,4 +299,3 @@ async def get_temporary_settings(logger: Logger) -> dict:
 	"""
 	logger.info("Getting temporary settings")
 	return temporary_settings
-

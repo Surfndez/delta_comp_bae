@@ -12,7 +12,7 @@ from faststream.nats.fastapi import Logger, NatsBroker, NatsRouter
 from pydantic import BaseModel, Field
 
 from api.helpers import ExceptionMiddleware, SuccessResponse
-from settings import VIDEO_NODES, CAM_STREAMS, AVAILABLE_CAM_STREAMS
+from settings import AVAILABLE_CAM_STREAMS, VIDEO_NODES
 
 logger = logging.getLogger(__name__)
 

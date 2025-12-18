@@ -33,7 +33,7 @@ class ExceptionMiddleware(BaseMiddleware):
 			return await call_next(msg)
 		except Exception as e:
 			logger.error(msg)
-			#logger.exception(f"Error in middleware: {type(e)} - {e}")
+			# logger.exception(f"Error in middleware: {type(e)} - {e}")
 			if "ValidationError" in str(type(e)):
 				return {"success": False, "message": "Validation error occurred."}
 			return {"success": False, "message": "An unexpected error occurred."}
