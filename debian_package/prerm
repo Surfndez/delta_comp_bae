@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+if [ "$1" = "remove" ]; then
+    sed -i '/bash \/usr\/local\/share\/bae\/application\/run_app.sh \&/d' /home/bae/.xsessionrc
+    kill $(ps aux | grep main_numpy.py | grep -v grep | awk '{print $2}') | true
+    systemctl disable bae_nats_broker.service
+	systemctl stop bae_nats_broker.service  | true
+    systemctl disable bae_server.service
+	systemctl stop bae_server.service  | true
+fi

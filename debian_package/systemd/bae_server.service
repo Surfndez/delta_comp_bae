@@ -1,0 +1,14 @@
+
+[Unit]
+Description=HTTP Server BAE application
+After=bae_nats_broker.service
+Requires=bae_nats_broker.service
+
+[Service]
+TimeoutStartSec=0
+Restart=always
+WorkingDirectory=/usr/local/share/bae/application/
+ExecStart=/root/.local/bin/uv run server.py
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,13 @@
+
+[Unit]
+Description=NATS Message broker for BAE application
+After=docker.service
+Requires=docker.service
+
+[Service]
+TimeoutStartSec=0
+Restart=always
+ExecStart=/usr/bin/docker run --name nats --rm -p 4222:4222 -p 8222:8222 -p 8080:8080 -v /usr/local/share/bae/nats.conf:/nats.conf nats --http_port 8222 -c nats.conf
+
+[Install]
+WantedBy=multi-user.target

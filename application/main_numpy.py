@@ -188,6 +188,7 @@ def capture_frames(video_node, frame_store):
 	"""
 	Capture frames from the video node and put them in the AlternatingFrameStore.
 	"""
+	global current_web_stream
 	cam_index = VIDEO_NODES.index(video_node)
 	gst_command = f"v4l2src device=/dev/{video_node} ! image/jpeg,format=MJPG,width=1280,height=720 ! jpegdec ! \
 		videoconvert ! video/x-raw,format=BGR ! appsink max-buffers=1 drop=True"
@@ -204,6 +205,7 @@ def capture_frames(video_node, frame_store):
 	processing_time = 0
 	fps = 0
 	overlay = annotation_overlays[cam_index]
+	cam_disconnect = False
 	while not TERMINATE.is_set():
 		if int(time.time()) != current_second:
 			current_second = int(time.time())
@@ -227,6 +229,19 @@ def capture_frames(video_node, frame_store):
 			with frame_store.stream:
 				frame = cp.asarray(numpyframe)
 				frame = frame / cp.array(255.0, dtype=cp.float16)
+				# check if camera connection is lost
+				if cp.average(frame[:10, :10, :]) == 0.992 and cp.average(frame[710:720, 1270:1280, :]) == 0.0:
+					if not cam_disconnect:
+						cam_disconnect = time.time()
+					if time.time() - cam_disconnect > 0.5:
+						if current_web_stream == video_node:
+							current_web_stream = VIDEO_NODES[
+								(VIDEO_NODES.index(current_web_stream) + 1) % len(VIDEO_NODES)
+							]
+							button_settings["current_web_stream"] = current_web_stream
+				elif cam_disconnect:
+					cam_disconnect = False
+				# process frame
 				if button_settings["invert_colors"]:
 					frame = 1.0 - frame
 				if video_node not in temporary_web_settings:
@@ -493,7 +508,10 @@ def poll_button_press():  # noqa: PLR0912 PLR0915
 							]
 							button_settings["current_web_stream"] = current_web_stream
 						except ValueError:
-							pass
+							if current_web_stream == "pip":
+								current_pip_settings["main_cam"], current_pip_settings["sub_cam"] = current_pip_settings["sub_cam"], current_pip_settings["main_cam"]
+							elif current_web_stream == "pbp":
+								current_pbp_settings["main_cam"], current_pbp_settings["sub_cam"] = current_pbp_settings["sub_cam"], current_pbp_settings["main_cam"]
 						RECORDING_OVERLAY_UPDATE_EVENT.set()
 					elif button[0] == "view":
 						if current_web_stream in VIDEO_NODES:

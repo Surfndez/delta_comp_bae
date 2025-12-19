@@ -17,3 +17,4 @@ tmp/
 *.pdf
 !sample_input/*
 user_settings/*.json
+*.deb

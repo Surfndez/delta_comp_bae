@@ -1,0 +1,6 @@
+Package: bae
+Version: 0.0.1
+Architecture: all
+Maintainer: Delta Components
+Description: "Software package for the delta components BAE board"
+Depends: nvidia-jetpack, deepstream-7.1, python3-pip, python3-opencv

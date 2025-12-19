@@ -1,0 +1,19 @@
+#!/bin/sh
+set -e
+if [ "$1" = "configure" ]; then
+	/usr/sbin/usermod -a -G gpio bae
+	pip3 install fastapi faststream[nats] websockets faststream[asyncapi]
+	pip3 install cupy-cuda12x "numpy<2"
+	PATH=$PATH:/usr/local/cuda-12.6/bin pip3 install pynvjpeg
+	cd /usr/local/share/bae/application/
+	bash uv-installer.sh
+	/root/.local/bin/uv sync
+	systemctl enable bae_nats_broker.service
+	systemctl start bae_nats_broker.service
+	systemctl enable bae_server.service
+	systemctl start bae_server.service
+	if [ "$(grep run_app.sh /home/bae/.xsessionrc | wc -l)" = "0" ]; then
+		echo "bash /usr/local/share/bae/application/run_app.sh &" >> /home/bae/.xsessionrc
+	fi
+	systemctl restart gdm3.service
+fi
