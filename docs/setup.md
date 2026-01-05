@@ -7,6 +7,6 @@ asciidoctor-pdf -a pdf-theme=docs/pcb-arts-theme.yml -o documentation.pdf -d boo
 # Installation
 
 ```bash
-gem install rogue
-apt install ruby-asciidoctor-pdf
+apt install ruby-asciidoctor-pdf ruby-dev
+gem install rouge
 ```
